@@ -13,7 +13,10 @@
 #include <unistd.h>
 #include <errno.h>
 
-#include "helpers.h"
+#define LOG_PREFIX "writer_ticks"
+
+#include "helpers.h" 
+#include "ringbuf_abi.h"
 
 static void usage(const char *prog)
 {
@@ -26,12 +29,13 @@ static void usage(const char *prog)
     printf("Options:\n");
     printf("  --sleep-ms N        delay between ticks (milliseconds)\n");
     printf("\n");
-    printf("Example:\n");
-    printf("   %s --dev /dev/ringbuf_device0 --seconds 5 --nsleep 0\n", prog);
+    printf("Examples:\n");
+    printf("  %s --dev /dev/ringbuf_device0 --seconds 5 --nsleep 0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 }
 
 int main(int argc, char **argv) {
-    // char path[PATH_MAX];
     char dev_path[PATH_MAX];
     const char *dev = NULL;
     unsigned long sleep_ms = 20;
@@ -39,7 +43,7 @@ int main(int argc, char **argv) {
     int c;
 
     static struct option opts[] = {
-        {"dev", required_argument, 0, 'd'},
+        {"dev",      required_argument, 0, 'd'},
         {"sleep-ms", required_argument, 0, 'm'},
         {"help",     no_argument, 0, 'h'},
         {0,0,0,0}
@@ -47,35 +51,37 @@ int main(int argc, char **argv) {
 
     while ((c = getopt_long(argc, argv, "d:m:", opts, NULL)) != -1) {
         switch (c) {
-        case 'd': dev = optarg; break;
-        case 'm':
-            if (optarg)
-                sleep_ms = strtoul(optarg, NULL, 10);
-            else
-                sleep_ms = 20; // or some default
-            break;
-        case 'h': usage(argv[0]); return 0;
-        default:
-            fprintf(stderr, "usage: %s --dev PATH [--sleep-ms MS]\n", argv[0]);
-            return 2;
+            case 'd': dev = optarg; break;
+            case 'm':
+                if (optarg)
+                    sleep_ms = strtoul(optarg, NULL, 10);
+                else
+                    sleep_ms = 20; // or some default
+                break;
+            case 'h': usage(argv[0]); return 0;
+            default:
+                fprintf(stderr,
+                    "usage: %s --dev PATH [--sleep-ms MS]\n"
+                    "       %s --help\n",
+                    argv[0], argv[0]);
+                return 2;
         }
     }
     
     if (!dev) {
-        fprintf(stderr, "--dev required\n");
         usage(argv[0]);
-        return 1;
+        DIE_EC("--dev required", EINVAL, 2);
     }
 
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 1;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     fd = open(dev_path, O_WRONLY);
     if (fd < 0) { 
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
 
     int interval_ms = sleep_ms;
@@ -87,11 +93,10 @@ int main(int argc, char **argv) {
         int n = snprintf(buf, sizeof(buf), "TICK-%d PRICE=%d.%02d\n", i, price_cents/100, price_cents%100);
         ssize_t w = write(fd, buf, n);
         if (w < 0) {
-            perror("write");
             close(fd);
-            return 1;
+            DIE_C("write", 1);
         }
-        printf("[writer] wrote %zd bytes: %s", w, buf);
+        LOG("wrote %zd bytes: %s", w, buf);
         i++;
         struct timespec ts = { .tv_sec = interval_ms/1000, .tv_nsec = (interval_ms%1000) * 1000000 };
         nanosleep(&ts, NULL);

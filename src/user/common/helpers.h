@@ -26,12 +26,47 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 
-#include "ringbuf.h"
+/* extern const char *LOG_PREFIX; */
 
-#define PRINT_FMT(size, fmt, ...) do { \
-    char _tmp[size]; \
+/* #define INFO(...) \
+    printf("[%s] " __VA_ARGS__, LOG_PREFIX)
+#define WARN(...) \
+    fprintf(stderr,"[%s] warning: " __VA_ARGS__, LOG_PREFIX)
+#define FAIL(...) \
+    fprintf(stderr,"[%s] FAIL: " __VA_ARGS__, LOG_PREFIX) */
+
+#ifndef LOG_PREFIX
+#define LOG_PREFIX "+"
+#endif
+
+#define LOG(...) \
+    printf("[" LOG_PREFIX "] " __VA_ARGS__)
+
+#define ERR(...) \
+    fprintf(stderr, "[" LOG_PREFIX "] " __VA_ARGS__)
+
+#define DIE(msg)                             \
+    do {                                     \
+        fprintf(stderr, "[%s] ", LOG_PREFIX); \
+        die((msg));                          \
+    } while (0)
+
+#define DIE_C(msg, code)                     \
+    do {                                     \
+        fprintf(stderr, "[%s] ", LOG_PREFIX); \
+        die_c((msg), (code));                \
+    } while (0)
+
+#define DIE_EC(msg, err, code)               \
+    do {                                     \
+        fprintf(stderr, "[%s] ", LOG_PREFIX); \
+        die_ec((msg), (err), (code));        \
+    } while (0)
+
+#define PRINT_FMT(size, fmt, ...) do {        \
+    char _tmp[size];                          \
     snprintf(_tmp, size, fmt, ##__VA_ARGS__); \
-    puts(_tmp); \
+    puts(_tmp);                               \
 } while(0)
 
 /*
@@ -117,8 +152,6 @@ USAGE:
 *     NULL
 * }); */
 void spawn_and_wait(char *const argv[], bool verbose);
-
-uint64_t get_avail(int dev_fd, struct rbuf_info *info_out);
 
 void handle_failed_ringbuf_dev_open(const char *dev_path, int err);
 void handle_failed_ringbuf_tap_open(const char *tap_path, int err);

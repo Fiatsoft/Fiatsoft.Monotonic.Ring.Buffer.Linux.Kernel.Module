@@ -610,6 +610,8 @@ Tests cover:
 
 ### Validation
 
+As of: v5.0.0
+
 | Distribution          | Kernel | Build | Demo | Validation |
 | --------------------- | ------ | ----- | ---- | ---------- |
 | Ubuntu 24.04.4        | 6.8.x  | PASS  | PASS | PASS       |

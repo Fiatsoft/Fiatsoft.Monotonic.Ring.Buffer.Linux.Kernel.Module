@@ -34,8 +34,10 @@
 #include <errno.h>
 #include <getopt.h>
 
-#include "ringbuf.h"
+#define LOG_PREFIX "mmap_overwrite_consumer"
+
 #include "helpers.h"
+#include "ringbuf_abi.h"
 
 static void usage(const char *prog)
 {
@@ -48,8 +50,10 @@ static void usage(const char *prog)
     printf("Options:\n");
     printf("  --duration SECONDS  test duration (default 5)\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 } 
 
 int main(int argc, char **argv)
@@ -71,37 +75,35 @@ int main(int argc, char **argv)
         case 's': duration = atoi(optarg); break;
         case 'h': usage(argv[0]); return 0;
         default:
-            fprintf(stderr, "usage: %s --dev PATH --bytes N [--verify]\n", argv[0]);
+            fprintf(stderr, "usage: %s --dev PATH --bytes N [--verify]\n"
+                "       %s --help\n",
+                argv[0], argv[0]);
             return 2;
         }
     }
     if (!dev) {
-        fprintf(stderr, "%s: --dev required\n", __FILE__);
         usage(argv[0]);
-        return 2;
+        DIE_EC("--dev required", EINVAL, 2);
     }
 
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        fprintf(stderr, "%s: --dev '%s' not found\n", __FILE__, dev);
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 2;
-    }
-    int fd = open(dev_path, O_RDONLY);
-    if (fd < 0) {
-        handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
 
+    int fd = open(dev_path, O_RDONLY);
+    if (fd < 0) { 
+        handle_failed_ringbuf_dev_open(dev_path, errno);
+        DIE_EC("open", errno, 1);
+    }
+    
     size_t map_size = 0;
     struct rbuf_info info;
     if (ioctl(fd, RBUF_IOC_INFO, &info) != 0) {
-        perror("ioctl info");
-        return 1;
+        DIE("ioctl info");
     }
-    
     if (info.abi_version != RBUF_ABI_VERSION) {
-        fprintf(stderr, "ABI mismatch (kernel=%u user=%u)\n",
+        ERR("ABI mismatch (kernel=%u user=%u)\n",
                 info.abi_version, RBUF_ABI_VERSION);
         exit(1);
     }
@@ -157,8 +159,8 @@ int main(int argc, char **argv)
                 first = 0;
             } else {
                 if (v <= prev) {
-                    printf("FATAL monotonic violation\n");
-                    printf("prev=%" PRIu64 " v=%" PRIu64 " pos=%" PRIu64 " off=%zu head=%" PRIu64 " tail=%" PRIu64 "\n",
+                    LOG("FATAL monotonic violation\n");
+                    LOG("prev=%" PRIu64 " v=%" PRIu64 " pos=%" PRIu64 " off=%zu head=%" PRIu64 " tail=%" PRIu64 "\n",
                         prev, v, reader_pos, off, head, tail);
                     return 2;
                 }
@@ -178,11 +180,11 @@ int main(int argc, char **argv)
     double runtime = duration;
     double mbps = (total * sizeof(uint64_t)) / (1024.0*1024.0) / runtime;
 
-    printf("\nMMAP RESULTS\n");
-    printf("values   : %llu\n", (unsigned long long)total);
-    printf("gaps     : %llu\n", (unsigned long long)gaps);
-    printf("max gap  : %llu\n", (unsigned long long)max_gap);
-    printf("MB/s     : %.2f\n", mbps);
+    LOG("MMAP RESULTS\n");
+    LOG("values   : %llu\n", (unsigned long long)total);
+    LOG("gaps     : %llu\n", (unsigned long long)gaps);
+    LOG("max gap  : %llu\n", (unsigned long long)max_gap);
+    LOG("MB/s     : %.2f\n", mbps);
 
     munmap(base, map_size);
     close(fd);

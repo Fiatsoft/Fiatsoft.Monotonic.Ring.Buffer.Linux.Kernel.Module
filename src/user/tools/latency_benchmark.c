@@ -23,8 +23,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "ringbuf.h"
 #include "helpers.h"
+#include "ringbuf_abi.h"
 
 #define NS_PER_SEC 1000000000ULL
 
@@ -130,7 +130,7 @@ static void usage(const char *prog)
     printf("  --verbose-trace     emit trace messages\n");
     printf("  --help              show this help\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("   %s --dev /dev/ringbuf_msft  --duration 10 --samples 100000 --mode fork --writer-cpu 0 --reader-cpu 1", prog);
     printf("\n");
 }

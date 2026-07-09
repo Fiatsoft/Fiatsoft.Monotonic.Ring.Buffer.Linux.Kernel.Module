@@ -11,7 +11,14 @@ TEST_NAME="${TEST_NAME:-ringbuf_test_${SCRIPT_BASE}_$$}"
 DEV_PATH="/dev/$DEV"
 : "${DURATION:=5}"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
+    :
+else
+    ROOT="$SCRIPT_DIR/../../.."
+    ROOT="$(cd "$ROOT" && pwd)"
+fi
+
 CH_SPIN_POLICY="$ROOT/build/user/tools/ch_spin_policy"
 THROUGHPUT="$ROOT/build/user/tools/throughput_benchmark"
 LATENCY="$ROOT/build/user/tools/latency_benchmark"

@@ -10,8 +10,8 @@
 #include <getopt.h>
 #include <errno.h>
 
-#include "ringbuf.h"
-#include "helpers.h" 
+#include "helpers.h"
+#include "ringbuf_abi.h" 
 
 static void usage(const char *prog)
 {
@@ -21,7 +21,7 @@ static void usage(const char *prog)
     printf("Required:\n");
     printf("  --dev PATH          ring device (name, dev-name or full-path)\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0\n", prog);
 } 
 
@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     const char *dev = NULL;
     static struct option opts[] = {
         {"dev",  required_argument, 0, 'd'},
-        {"help", no_argument,       0, 'v'},
+        {"help", no_argument,       0, 'h'},
         {0,0,0,0}
     };
 

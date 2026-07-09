@@ -12,8 +12,8 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 
-#include "ringbuf.h"
 #include "helpers.h"
+#include "ringbuf_abi.h"
 
 static void usage(const char *prog)
 {

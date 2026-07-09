@@ -6,6 +6,7 @@
 #define RINGBUF_ABI_H
 
 #ifdef __KERNEL__
+#include <linux/ioctl.h>
 #include <linux/types.h>
 #include <linux/stddef.h>
 #include <linux/string.h>
@@ -14,6 +15,7 @@
 #define RBUF_CACHELINE_ALIGNED ____cacheline_aligned
 #define rbuf_log pr_info
 #else
+#include <sys/ioctl.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -24,6 +26,15 @@
 #endif
 
 #define RBUF_ABI_VERSION 1
+
+#define RBUF_IOC_MAGIC 'r'
+#define RBUF_IOC_CLAIM       _IO(RBUF_IOC_MAGIC,  0)
+#define RBUF_IOC_ADVANCE     _IOW(RBUF_IOC_MAGIC, 1, uint32_t)
+#define RBUF_IOC_INFO        _IOR(RBUF_IOC_MAGIC, 2, struct rbuf_info)
+#define RBUF_IOC_RELEASE     _IO(RBUF_IOC_MAGIC,  3)
+#define RBUF_IOC_QUERY_STATE _IOR(RBUF_IOC_MAGIC, 4, struct ringbuf_state)
+#define RBUF_IOC_SPIN_POLICY _IOW(RBUF_IOC_MAGIC, 5, int)
+#define RBUF_IOC_FLUSH       _IOW(RBUF_IOC_MAGIC, 6, int)
 
 #define RBUF_MASTER_LIST(X) \
     X(RBUF_READER_FRESH,     "fresh",     SERIES_READER_POLICY, 0)   \
@@ -179,5 +190,14 @@ struct rbuf_shm {
 #define OFF_HEAD   offsetof(struct rbuf_shm, head)
 #define OFF_TAIL   offsetof(struct rbuf_shm, tail)
 #define OFF_DATA   offsetof(struct rbuf_shm, data)
+
+struct ringbuf_state {
+    uint64_t head;
+    uint64_t tail;
+    uint8_t claimed;
+    uint64_t total_size;
+    uint64_t data_capacity;
+    int32_t owner_pid;
+};
 
 #endif

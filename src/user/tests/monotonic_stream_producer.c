@@ -12,8 +12,10 @@
 #include <limits.h>
 #include <time.h>
 
-#include "ringbuf.h"
-#include "helpers.h" 
+#define LOG_PREFIX "monotonic_stream_producer"
+
+#include "helpers.h"
+#include "ringbuf_abi.h" 
 
 #define BUF_SZ 4096
 
@@ -29,8 +31,10 @@ static void usage(const char *prog)
     printf("  --bytes N           total bytes to produce\n");
     printf("  --pattern           emit deterministic pattern\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0 --bytes 1048576 --verify\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 }
 
 int main(int argc, char **argv) {
@@ -65,30 +69,32 @@ int main(int argc, char **argv) {
         case 'd': dev = optarg; break;
         case 'h': usage(argv[0]); return 0;
         default:
-            fprintf(stderr, "usage: %s --dev PATH --bytes N [--verify]\n", argv[0]);
+            fprintf(stderr, 
+                "usage: %s --dev PATH --bytes N [--verify]\n"
+                "       %s --help\n",
+                argv[0], argv[0]);
             return 2;
         }
     }
     if (!dev) {
-        fprintf(stderr, "%s: --dev required\n", __FILE__);
         usage(argv[0]);
-        return 2;
+        DIE_EC("--dev required", EINVAL, 2);
     }
+    
     if (!limit) {
-        fprintf(stderr, "%s: --bytes required\n", __FILE__);
         usage(argv[0]);
-        return 2;
+        DIE_EC("--bytes required", EINVAL, 2);
     }
 
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 2;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     int fd = open(dev_path, O_WRONLY);
-    if (fd < 0) {
+    if (fd < 0) { 
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
     
     uint64_t buf[BUF_SZ / sizeof(uint64_t)];
@@ -117,10 +123,10 @@ int main(int argc, char **argv) {
         ssize_t n = write(fd, buf, chunk);
 
         if (n < 0)
-            die("write error");
+            DIE("write error");
 
         if (n == 0)
-            die("write returned 0");
+            DIE("write returned 0");
 
         total += n;
 
@@ -133,6 +139,6 @@ int main(int argc, char **argv) {
     }
 
     close(fd);
-    printf("%s: DONE (%zu bytes)\n", __FILE__, total);
+    LOG("DONE (%zu bytes)\n", total);
     return 0;
 }

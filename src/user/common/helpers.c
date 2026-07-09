@@ -27,8 +27,8 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 
-#include "ringbuf.h"
 #include "helpers.h"
+#include "ringbuf_abi.h"
 
 int open_ringbuf_from_argv(
     char** argv,
@@ -206,10 +206,10 @@ void run_cmd(char *const argv[], bool verbose)
     }
 
     fflush(NULL);
+
     execv(argv[0], argv);
 
-    perror("execv failed");
-    _exit(1);
+    DIE("execv");
 }
 
 void spawn_and_wait(char *const argv[], bool verbose)
@@ -222,27 +222,6 @@ void spawn_and_wait(char *const argv[], bool verbose)
     if (verbose)
         printf("waiting for PID %d...\n", pid);
     waitpid(pid, NULL, 0);
-}
-
-uint64_t get_avail(int dev_fd, struct rbuf_info *info_out)
-{
-    struct rbuf_info info;
-
-    if (ioctl(dev_fd, RBUF_IOC_INFO, &info) < 0)
-        return 0;
-
-    if (info.head < info.tail)
-        return 0;
-
-    uint64_t avail = info.head - info.tail;
-
-    if (avail > info.cap)
-        avail = info.cap;
-
-    if (info_out)
-        *info_out = info;
-
-    return avail;
 }
 
 void handle_failed_ringbuf_dev_open(const char *dev_path, int err) {

@@ -13,7 +13,10 @@
 #include <errno.h>
 #include <getopt.h>
 
+#define LOG_PREFIX "seq_producer"
+
 #include "helpers.h" 
+#include "ringbuf_abi.h"
 
 #define BATCH_VALUES 4096  /* 4096 * 8 = 32 KB per write */
 
@@ -30,8 +33,10 @@ static void usage(const char *prog)
     printf("  --sleep-ns N        delay between reads (nanoseconds)\n");
     printf("  --help              show this help\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 } 
 
 int main(int argc, char **argv)
@@ -58,27 +63,27 @@ int main(int argc, char **argv)
         case 'h': usage(argv[0]); return 0;
         default:
             fprintf(stderr,
-                "usage: %s --dev PATH [--count N] [--sleep-ns N]\n",
-                argv[0]);
+                "usage: %s --dev PATH [--count N] [--sleep-ns N]\n"
+                "       %s --help\n",
+                argv[0], argv[0]);
             return 2;
         }
     }
     
     if (!dev) {
-        fprintf(stderr, "--dev required\n");
         usage(argv[0]);
-        return 1;
+        DIE_EC("--dev required", EINVAL, 2);
     }
     
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 1;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     int fd = open(dev_path, O_WRONLY);
     if (fd < 0) {
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
 
     uint64_t buffer[BATCH_VALUES];
@@ -99,10 +104,10 @@ int main(int argc, char **argv)
 
         ssize_t bytes = write(fd, buffer, batch * sizeof(uint64_t));
         if (bytes < 0)
-            die("write");
+            DIE("write");
 
         if ((size_t)bytes != batch * sizeof(uint64_t)) {
-            fprintf(stderr, "short write\n");
+            ERR("short write\n");
             exit(EXIT_FAILURE);
         }
 
@@ -112,7 +117,7 @@ int main(int argc, char **argv)
             nanosleep(&req, NULL);
     }
 
-    fprintf(stdout, "DONE.\n");
+    LOG("DONE.\n");
     close(fd);
     return 0;
 }

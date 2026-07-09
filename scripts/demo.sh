@@ -7,11 +7,14 @@ echo "[demo] ──────────────────────�
 echo "[demo] ringbuf demo (self-contained)"
 echo "[demo] ──────────────────────────────────────────────"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-
-MODULE="$ROOT_DIR/build/kernel/ringbuf.ko"
-BUILD="$ROOT_DIR/build/user"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
+    :
+else
+    ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+fi
+MODULE="$ROOT/build/kernel/ringbuf.ko"
+BUILD="$ROOT/build/user"
 
 RINGBUF_DEV_NAME="${RINGBUF_DEV_NAME:-demo_$$}"
 DEV_NAME="${DEV_NAME:-ringbuf_$RINGBUF_DEV_NAME}"

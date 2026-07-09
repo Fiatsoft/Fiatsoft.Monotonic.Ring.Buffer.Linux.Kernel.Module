@@ -26,12 +26,12 @@ fail() {
     exit 1
 }
 
-echo "[TEST] monotonic producer/consumer stream"
-echo "[TEST] using device: $DEV_PATH"
+echo "[$(basename "$0")] monotonic producer/consumer stream"
+echo "[$(basename "$0")] using device: $DEV_PATH"
 
 NEW_DEV=0
 if [ ! -e "$DEV_PATH" ]; then
-    echo "[setup] creating device: $DEV_NAME"
+    echo "[$(basename "$0")] creating device: $DEV_NAME"
     echo "name=$DEV_NAME" \
         | sudo tee /sys/class/ringbuf/add_device >/dev/null
     sleep 0.1    
@@ -50,4 +50,4 @@ sleep 1
 
 wait "$C_PID"
 
-echo "[OK] monotonic stream test passed"
+echo "[$(basename "$0")] RESULT: PASS"

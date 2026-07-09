@@ -19,9 +19,10 @@
 #include <getopt.h>
 #include <sys/wait.h>
 
-#include "ringbuf.h"
-#include "helpers.h" 
+#define LOG_PREFIX "reader_mmap"
 
+#include "helpers.h"
+#include "ringbuf_abi.h" 
 
 static void usage(const char *prog)
 {
@@ -34,8 +35,10 @@ static void usage(const char *prog)
     printf("Options:\n");
     printf("  --duration SECONDS  test duration (default 5)\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 } 
 
 static inline uint32_t mod_distance(uint32_t from, uint32_t to, uint32_t cap)
@@ -48,59 +51,60 @@ int main(int argc, char **argv)
     char dev_path[PATH_MAX];
     const char *dev = NULL;
     int duration = -1;
+    int rc = 0;
     static struct option opts[] = {
-        {"dev",  required_argument, 0, 'd'},
-        {"duration",  required_argument, 0, 's'},
-        {"help", no_argument,       0, 'v'},
+        {"dev",      required_argument, 0, 'd'},
+        {"duration", required_argument, 0, 's'},
+        {"help",     no_argument,       0, 'v'},
         {0,0,0,0}
     };
 
     int c;
     while ((c = getopt_long(argc, argv, "d:s:h", opts, NULL)) != -1) {
         switch (c) {
-        case 'd': dev = optarg; break;
-        case 's': duration = atoi(optarg); break;
-        case 'h': usage(argv[0]); return 0;
-        default:
-            fprintf(stderr, "usage: %s --dev PATH [--duration SEC]\n", argv[0]);
-            return 2;
+            case 'd': dev = optarg; break;
+            case 's': duration = atoi(optarg); break;
+            case 'h': usage(argv[0]); return 0;
+            default:
+                fprintf(stderr, 
+                    "usage: %s --dev PATH [--duration SEC]\n"
+                    "       %s --help\n",
+                    argv[0], argv[0]);
+                return 2;
         }
     }
     if (!dev) {
-        fprintf(stderr, "%s: --dev required\n", __FILE__);
         usage(argv[0]);
-        return 2;
+        DIE_EC("--dev required", EINVAL, 2);
     }
 
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        fprintf(stderr, "%s: --dev '%s' not found\n", __FILE__, dev);
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 2;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     int fd = open(dev_path, O_RDONLY);
     if (fd < 0) {
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
 
     if (ioctl(fd, RBUF_IOC_CLAIM) != 0) {
-        perror("ioctl(CLAIM)");
         close(fd);
-        return 1;
+        DIE("ioctl(CLAIM)");
     }
 
-    // uint32_t info[3];
     struct rbuf_info info;
     if (ioctl(fd, RBUF_IOC_INFO, &info) != 0) {
         perror("ioctl(INFO)");
+        rc = 1;
         goto out_release;
     }
     
     uint32_t total_size = info.size;
     uint32_t data_cap   = info.cap;
     if (data_cap == 0) {
-        fprintf(stderr, "ioctl(INFO) returned zero data_cap\n");
+        ERR("ioctl(INFO) returned zero data_cap\n");
         goto out_release;
     }
     
@@ -149,18 +153,27 @@ int main(int argc, char **argv)
         
         /* Tell kernel we consumed up to our_pos */
         uint64_t adv = our_pos;
-        if (ioctl(fd, RBUF_IOC_ADVANCE, &adv) != 0)
+        if (ioctl(fd, RBUF_IOC_ADVANCE, &adv) != 0) {
             perror("ADVANCE");
+            rc = 1;
+        }
         
     }
         
     /* flush leftover */
-    if (out_idx) write(STDOUT_FILENO, outbuf, out_idx);
+    if (out_idx &&
+        write(STDOUT_FILENO, outbuf, out_idx) < 0) {
+            perror("write");;
+            rc = 1;
+        }
 
-    munmap(base, total_size);
+    if (munmap(base, total_size)) {
+        perror("munmap");
+        rc = 1;
+    }
 
 out_release:
     ioctl(fd, RBUF_IOC_RELEASE);
     close(fd);
-    return 0;
+    return rc;
 }

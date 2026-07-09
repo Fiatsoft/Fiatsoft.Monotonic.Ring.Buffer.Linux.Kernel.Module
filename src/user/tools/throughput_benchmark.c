@@ -34,8 +34,8 @@
 #include <sched.h>
 #include <limits.h>
 
-#include "ringbuf.h"
-#include "helpers.h" 
+#include "helpers.h"
+#include "ringbuf_abi.h" 
 
 #define NS_PER_SEC 1000000000ULL
 

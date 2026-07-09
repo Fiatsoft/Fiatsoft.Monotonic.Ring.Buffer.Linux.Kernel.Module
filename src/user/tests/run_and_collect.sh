@@ -2,8 +2,13 @@
 # Copyright (c) 2026 fiatsoft.com.
 # SPDX-License-Identifier: GPL-2.0-only
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
+    :
+else
+    ROOT="$SCRIPT_DIR/../../.."
+    ROOT="$(cd "$ROOT" && pwd)"
+fi
 
 PRODUCER="${PRODUCER:-$ROOT/build/user/tests/overwrite_producer}"
 CONSUMER="${CONSUMER:-$ROOT/build/user/tests/overwrite_consumer}"

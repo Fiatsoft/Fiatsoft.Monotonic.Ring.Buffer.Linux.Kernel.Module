@@ -35,7 +35,7 @@ RESET="$(printf '\033[0m')"
 PASS_COUNT=0
 FAIL_COUNT=0
 
-echo "[TEST] Running insmod coverage matrix"
+echo "[$(basename "$0")] Running insmod coverage matrix"
 
 if lsmod | awk '$1=="ringbuf" {found=1} END {exit !found}'; then
     echo "ringbuf module already loaded."
@@ -63,7 +63,7 @@ if lsmod | awk '$1=="ringbuf" {found=1} END {exit !found}'; then
     esac
 fi
 
-echo "[TEST] using device: $RINGBUF_NAME"
+echo "[$(basename "$0")] using device: $RINGBUF_NAME"
 echo
 
 run_cmd() {
@@ -73,8 +73,10 @@ run_cmd() {
 
 cleanup() {
     set +e
-    [ -n "${CONS_PID:-}" ] && kill "$CONS_PID" 2>/dev/null
-    wait "$CONS_PID" 2>/dev/null
+    if [[ -n "${CONS_PID:-}" ]]; then
+        kill "$CONS_PID" 2>/dev/null || true
+        wait "$CONS_PID" 2>/dev/null || true
+    fi
     sudo rmmod ringbuf 2>/dev/null
 }
 trap cleanup EXIT

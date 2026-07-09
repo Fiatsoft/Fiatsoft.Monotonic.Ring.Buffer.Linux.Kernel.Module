@@ -13,10 +13,11 @@
 #include <limits.h>
 #include <getopt.h>
 
-#include "ringbuf.h"
-#include "helpers.h"
+#define LOG_PREFIX "spin_policy"
 
-//todo
+#include "helpers.h"
+#include "ringbuf_abi.h"
+
 static void usage(const char *prog)
 {
     printf("Usage:\n");
@@ -25,10 +26,11 @@ static void usage(const char *prog)
     printf("Required:\n");
     printf("  --dev PATH          ring device (name, dev-name or full-path)\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 } 
-
 
 int main(int argc, char **argv)
 {
@@ -40,40 +42,41 @@ int main(int argc, char **argv)
 
     static struct option opts[] = {
         {"dev",  required_argument, 0, 'd'},
-        {"help", no_argument,       0, 'v'},
+        {"help", no_argument,       0, 'h'},
         {0,0,0,0}
     };
 
     int c;
     while ((c = getopt_long(argc, argv, "d:h", opts, NULL)) != -1) {
         switch (c) {
-        case 'd': dev = optarg; break;
-        case 'h': usage(argv[0]); return 0;
-        default:
-            fprintf(stderr, "usage: %s --dev PATH\n", argv[0]);
-            return 2;
+            case 'd': dev = optarg; break;
+            case 'h': usage(argv[0]); return 0;
+            default:
+                fprintf(stderr,
+                    "usage: %s --dev-name PATH [--duration SEC] [--verbose]\n"
+                    "       %s --help\n",
+                    argv[0], argv[0]);
+                return 2;
         }
     }
     if (!dev) {
-        fprintf(stderr, "%s: --dev required\n", __FILE__);
         usage(argv[0]);
-        return 2;
+        DIE_EC("--dev required", EINVAL, 2);
     }
 
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        fprintf(stderr, "%s: --dev '%s' not found\n", __FILE__, dev);
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 2;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     int fd = open(dev_path, O_RDONLY);
     if (fd < 0) {
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
     
     if (ioctl(fd, RBUF_IOC_CLAIM) != 0) {
-        perror("CLAIM"); return 1;
+        DIE("CLAIM");
     }
 
     /* -------- BUSY -------- */
@@ -84,7 +87,7 @@ int main(int argc, char **argv)
     read(fd, buf, sizeof(buf));   /* empty ring */
     t1 = now_ns();
 
-    printf("BUSY latency: %llu ns\n",
+    LOG("BUSY latency: %llu ns\n",
            (unsigned long long)(t1 - t0));
 
     /* -------- SLEEP -------- */
@@ -95,7 +98,7 @@ int main(int argc, char **argv)
     read(fd, buf, sizeof(buf));   /* empty ring */
     t1 = now_ns();
 
-    printf("SLEEP latency: %llu ns\n",
+    LOG("SLEEP latency: %llu ns\n",
            (unsigned long long)(t1 - t0));
 
     ioctl(fd, RBUF_IOC_RELEASE);

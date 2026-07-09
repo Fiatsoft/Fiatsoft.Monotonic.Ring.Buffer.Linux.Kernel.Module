@@ -5,6 +5,13 @@ set -e
 
 SCRIPT_BASE="$(basename "$0")"
 SCRIPT_BASE="${SCRIPT_BASE%.*}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
+    :
+else
+    ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+fi
+MODULE="$ROOT/build/kernel/ringbuf.ko"
 TEST_NAME="${TEST_NAME:-ringbuf_test_${SCRIPT_BASE}_$$}"
 : "${DEV:=$TEST_NAME}"
 DEV_PATH="/dev/${DEV#/dev/}"
@@ -21,18 +28,22 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "[*] setup..."
+echo "[$(basename "$0")] setup..."
 
 # load module if needed
 if ! lsmod | grep -q '^ringbuf'; then
-    echo "[+] loading module"
-    sudo insmod build/ringbuf.ko || true
-    INSERTED_MOD=1
+    echo "[$(basename "$0")] loading module"
+    if sudo insmod "$MODULE"; then
+        INSERTED_MOD=1
+    else
+        echo "failed to load module"
+        exit 1
+    fi
 fi
 
 # create device if missing
 if [ ! -e "$DEV_PATH" ]; then
-    echo "[+] creating device ${DEV}"
+    echo "[$(basename "$0")] creating device ${DEV}"
     echo "name=${DEV#ringbuf_} size=4194304 writer_policy=overwrite reader_policy=full" \
         | sudo tee /sys/class/ringbuf/add_device > /dev/null
     CREATED_DEV=1
@@ -68,16 +79,16 @@ fi
     echo "reader rc=$reader_rc"
 
     if [[ -e "/dev/$DEV" ]]; then
-        echo "[FAIL] device still exists"
+        echo "[$(basename "$0")] FAIL device still exists"
         FAIL=1
     fi
 
     if sudo dmesg | tail -n +"$DMESG_START" | grep -E 'BUG:|WARNING:|Oops:|KASAN:'; then
-        echo "[FAIL] kernel emitted warning"
+        echo "[$(basename "$0")] FAIL kernel emitted warning"
         FAIL=1
     fi
 
-    if [[ $FAIL -eq 0 ]]; then echo "[PASS]"; fi
+    if [[ $FAIL -eq 0 ]]; then echo "[$(basename "$0")] PASS"; fi
     exit $FAIL
 
 # done

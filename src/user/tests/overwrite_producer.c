@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Write sequential uint64_t values into ring device for a fixed time.
-// Example: ./build/user/tests/overwrite_producer --dev /dev/ringbuf_msft --duration 5 --nsleep 0
+
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,8 +16,10 @@
 #include <sys/types.h>
 #include <limits.h>
 
-#include "ringbuf.h" /* optional - for IOC defs, not required for write */
+#define LOG_PREFIX "overwrite_producer"
+
 #include "helpers.h" 
+#include "ringbuf_abi.h" /* optional - for IOC defs, not required for write */
 
 #define BUF_VALUES 4096  /* number of uint64_ts per burst (32KB) */
 
@@ -33,11 +35,16 @@ static void usage(const char *prog)
     printf("  --duration N        total run time (default: unlimited)\n");
     printf("  --nsleep N          sleep between writes (nanoseconds)\n");
     printf("\n");
-    printf("Example:\n");
-    printf("   %s --dev /dev/ringbuf_device0 --duration 5 --nsleep 0\n", prog);
+    printf("Examples:\n");
+    printf("  %s --dev /dev/ringbuf_device0 --duration 5 --nsleep 0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 } 
 static void synopsis(const char *prog) {
-    fprintf(stderr, "usage: %s --dev PATH [--duration N]\n", prog);
+    fprintf(stderr, 
+        "usage: %s --dev PATH [--duration N]\n"
+        "       %s --help\n",
+        prog, prog);
 }
 
 int main(int argc, char **argv) {
@@ -57,31 +64,29 @@ int main(int argc, char **argv) {
 
     while ((c = getopt_long(argc, argv, "d:s:n:", opts, NULL)) != -1) {
         switch (c) {
-        case 'd': dev = optarg; break;
-        case 's': duration = atoi(optarg); break;
-        case 'n': sleep_ns = strtoul(optarg, NULL, 10); break;
-        case 'h': usage(argv[0]); return 0;
-        default:
-            synopsis(argv[0]);
-            return 2;
+            case 'd': dev = optarg; break;
+            case 's': duration = atoi(optarg); break;
+            case 'n': sleep_ns = strtoul(optarg, NULL, 10); break;
+            case 'h': usage(argv[0]); return 0;
+            default:
+                synopsis(argv[0]);
+                return 2;
         }
     }
     if (!dev) {
-        fprintf(stderr, "%s: --dev required\n", __FILE__);
         synopsis(argv[0]);
-        return 2;
+        DIE_EC("--dev required", EINVAL, 2);
     }
 
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        usage(argv[0]);
-        return 2;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     int fd = open(dev_path, O_WRONLY);
     if (fd < 0) {
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
 
     uint64_t buf[BUF_VALUES];
@@ -105,7 +110,7 @@ int main(int argc, char **argv) {
         ssize_t n = write(fd, (void*)buf, bytes);
         if (n < 0) {
             if (errno == EINTR) continue;
-            die("write");
+            DIE("write");
         }
         /* allow partial writes */
         if ((size_t)n < bytes) {
@@ -121,7 +126,7 @@ int main(int argc, char **argv) {
         if (sleep_ns) nanosleep(&req, NULL);
     }
 
-    printf("producer: DONE: duration=%lu s, values_written=%llu\n",
+    LOG("DONE: duration=%lu s, values_written=%llu\n",
            duration, (unsigned long long)written_vals);
 
     close(fd);

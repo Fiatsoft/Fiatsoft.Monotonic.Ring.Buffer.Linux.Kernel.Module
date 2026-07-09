@@ -24,7 +24,10 @@
 #include <errno.h>
 #include <getopt.h>
 
+#define LOG_PREFIX "seq_producer"
+
 #include "helpers.h" 
+#include "ringbuf_abi.h"
 
 #define BATCH_VALUES 4096
 
@@ -41,8 +44,10 @@ static void usage(const char *prog)
     printf("  --sleep-ns N        delay between reads (nanoseconds)\n");
     printf("  --help              show this help\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 } 
 
 int main(int argc, char **argv)
@@ -68,33 +73,33 @@ int main(int argc, char **argv)
         case 'd': dev = optarg; break;
         case 'h': usage(argv[0]); return 0;
         default:
-            fprintf(stderr,
-                "usage: %s --dev PATH [--count N] [--sleep-ns N]\n",
-                argv[0]);
+            ERR(
+                "usage: %s --dev PATH [--count N] [--sleep-ns N]\n"
+                "       %s --help\n",
+                argv[0], argv[0]);
             return 2;
         }
     }
     
     if (!dev) {
-        fprintf(stderr, "--dev required\n");
         usage(argv[0]);
-        return 1;
+        DIE_EC("--dev required", EINVAL, 2);
     }
     
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 1;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     int fd = open(dev_path, O_RDONLY);
     if (fd < 0) {
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
 
     if (ioctl(fd, RBUF_IOC_CLAIM) != 0) {
         close(fd);
-        die_c("ioctl(CLAIM)",1);
+        DIE_C("ioctl(CLAIM)", 1);
     }
 
     uint64_t buffer[BATCH_VALUES];
@@ -111,13 +116,13 @@ int main(int argc, char **argv)
 
         ssize_t bytes = read(fd, buffer, sizeof(buffer));
         if (bytes < 0)
-            die("read");
+            DIE("read");
 
         if (bytes == 0)
             continue;
 
         if (bytes % sizeof(uint64_t)) {
-            fprintf(stderr, "partial value read (%zd bytes)\n", bytes);
+            ERR("partial value read (%zd bytes)\n", bytes);
             exit(EXIT_FAILURE);
         }
 
@@ -133,7 +138,7 @@ int main(int argc, char **argv)
             }
 
             if (v < expected) {
-                fprintf(stderr,
+                ERR(
                     "REORDER detected: got %lu expected %lu\n",
                     v, expected);
                 exit(EXIT_FAILURE);
@@ -145,7 +150,7 @@ int main(int argc, char **argv)
                 if (gap > max_gap)
                     max_gap = gap;
 
-                printf("GAP: missed %lu values (from %lu to %lu)\n",
+                LOG("GAP: missed %lu values (from %lu to %lu)\n",
                        gap, expected, v - 1);
 
                 expected = v;
@@ -162,10 +167,10 @@ int main(int argc, char **argv)
             nanosleep(&req, NULL);
     }
 
-    printf("DONE\n");
-    printf("Received:   %lu values\n", received);
-    printf("Gaps:       %lu\n", gap_count);
-    printf("Max gap:    %lu\n", max_gap);
+    LOG("DONE\n");
+    LOG("Received:   %lu values\n", received);
+    LOG("Gaps:       %lu\n", gap_count);
+    LOG("Max gap:    %lu\n", max_gap);
 
     close(fd);
     return 0;

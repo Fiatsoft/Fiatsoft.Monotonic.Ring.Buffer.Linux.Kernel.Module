@@ -54,7 +54,7 @@ struct ring_dev {
     spinlock_t lock;
     wait_queue_head_t readq, writeq;
     enum rbuf_spin_policy spin_policy;
-    atomic_t writers_waiting;
+    unsigned int writers_waiting;
     struct kref refcount;
     bool dead;
 
@@ -67,7 +67,7 @@ struct ring_dev {
 
 struct ring_reader_ctx {
     struct ring_dev *dev;
-    uint64_t reader_pos;
+    u64 reader_pos;
     pid_t owner_pid;                   /* for diagnostics only */
     enum rbuf_spin_policy spin_policy; /* per-FD spin behavior */
     bool claimed;                      /* true when this FD owns the reader */
@@ -90,14 +90,14 @@ struct ring_dump_ctx {
     u64 end;
 };
 
-struct ringbuf_state {
-    uint64_t head;
-    uint64_t tail;
-    uint8_t claimed;
-    uint64_t total_size;
-    uint64_t data_capacity;
-    pid_t owner_pid;
-};
+// struct ringbuf_state {
+//     uint64_t head;
+//     uint64_t tail;
+//     uint8_t claimed;
+//     uint64_t total_size;
+//     uint64_t data_capacity;
+//     pid_t owner_pid;
+// };
 
 void ring_fill_info(struct ring_dev *r, struct rbuf_info *info);
 

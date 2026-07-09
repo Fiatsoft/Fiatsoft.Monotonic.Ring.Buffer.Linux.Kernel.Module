@@ -1,10 +1,6 @@
 // Copyright (c) 2026 fiatsoft.com.
 // SPDX-License-Identifier: GPL-2.0-only
 
-/*
- * kernel/ringbuf_core.c - SPSC lock-free ring buffer with NUMA, per-device feedback.
- */
-
 #include <linux/module.h>
 #include <linux/init.h>
 
@@ -40,7 +36,7 @@
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("fiatsoft.com");
 MODULE_DESCRIPTION("ringbuf - SPSC ring with NUMA, per-device policies/feedback, telemetry, runtime configuration and support for extra unserialized-writers/observer-projections");
-MODULE_VERSION("0.5");
+MODULE_VERSION("0.5.1");
 
 #define RBUF_FIATSOFT_PROJECT_ID "Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module"
 
@@ -135,7 +131,6 @@ static struct ring_dev *ring_table[MAX_DEVICES];
 static dev_t ring_dev_first;
 static struct class *ring_class;
 static DEFINE_MUTEX(minor_table_lock);
-// static struct dentry *ring_debugfs_root;
 
 bool ringbuf_unloading;
 
@@ -288,7 +283,7 @@ static int wait_for_space_policy(struct ring_dev *r)
                 cond_resched();
 
                 /* fallback: real sleep */
-                atomic_inc(&r->writers_waiting);
+                WRITE_ONCE(r->writers_waiting, 1);
                 if (wait_event_interruptible(
                         r->writeq,
                         ({
@@ -297,17 +292,17 @@ static int wait_for_space_policy(struct ring_dev *r)
                             READ_ONCE(r->dead) || (h - t) < cap;
                         })))
                 {
-                    atomic_dec(&r->writers_waiting);
+                    WRITE_ONCE(r->writers_waiting, 0);
                     return -EINTR;
                 }
-                atomic_dec(&r->writers_waiting);
+                WRITE_ONCE(r->writers_waiting, 0);
             }
 
         /* ===================== SLEEP ===================== */
         case RBUF_SPIN_SLEEP:
         default: {
             int ret;
-            atomic_inc(&r->writers_waiting);
+            WRITE_ONCE(r->writers_waiting, 1);
             ret = wait_event_interruptible(
                 r->writeq,
                 ({
@@ -316,7 +311,7 @@ static int wait_for_space_policy(struct ring_dev *r)
                     READ_ONCE(r->dead) || (h - t) < cap;
                 })
             );
-            atomic_dec(&r->writers_waiting);
+            WRITE_ONCE(r->writers_waiting, 0);
             if (ret)
                 return -EINTR;
             return 0;
@@ -364,7 +359,6 @@ static ssize_t ring_write(struct file *filp,
 
     const u64 cap = cap_of(r);
     const u64 mask = r->mask;
-
     
     while (written < len)
     {
@@ -721,8 +715,8 @@ static int ring_mmap(struct file *filp, struct vm_area_struct *vma)
         return -EINVAL;
     rbuf_dbg("ring_mmap: r=%p vmem=%p size=%lu\n", r, r->vmem, r->size);
     rbuf_dbg("ring_mmap: requested len=%lu, ring_size=%zu\n", vma->vm_end - vma->vm_start, r->size);
-    rbuf_dbg("sizeof(struct rbuf_shm) header=%zu\n", offsetof(struct rbuf_shm, data));
-    rbuf_dbg("mmap: shm=%px size=%zu\n", r->shm, size);
+    rbuf_dbg("ring_mmap: offsetof(struct rbuf_shm, data)=%zu\n", offsetof(struct rbuf_shm, data));
+    rbuf_dbg("ring_mmap: shm=%px size=%zu\n", r->shm, size);
     return remap_vmalloc_area(vma, r->vmem);
 }
 
@@ -748,10 +742,11 @@ static bool ring_is_idle(struct ring_dev *r)
      * continue using the previously selected
      * behavior until re-entry.
      */
-    if (atomic_read(&r->writers_waiting) != 0)
-        return false;
+    // if (atomic_read(&r->writers_waiting) != 0)
+    //     return false;
 
-    return true;
+    // return true;
+    return READ_ONCE(r->writers_waiting) == 0;
 }
 
 void ring_fill_info(struct ring_dev *r, struct rbuf_info *info)
@@ -853,9 +848,7 @@ static long ring_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
         case RBUF_IOC_INFO:
         {
-            /* NOTE: ioctl is only allowed on reader FDs (file->f_mode & FMODE_READ is required above).
-            * We already have fd_ctx and r computed earlier.
-            */
+            /* NOTE: ioctl is only allowed on reader FDs (file->f_mode & FMODE_READ is required above). */
             if (!r)
                 return -ENODEV;
             ring_fill_info(r, &info);
@@ -1086,7 +1079,7 @@ static int ring_create_one(const char *name,
     init_waitqueue_head(&r->writeq);
     r->reader_fd = NULL;
     kref_init(&r->refcount);
-    atomic_set(&r->writers_waiting, 0);
+    r->writers_waiting=0;
 
     r->capacity = cap_pow2;
     r->mask = cap_pow2 - 1;
@@ -1357,7 +1350,7 @@ static ssize_t add_device_store(const struct class *class,
     ret = ring_create_one(name_in, size, node,
                           parse_policy(rpol[0] ? rpol : default_reader_policy, SERIES_READER_POLICY, DEFAULT_READER_POLICY, "default_reader_policy"),
                           parse_policy(wpol[0] ? wpol : default_writer_policy, SERIES_WRITER_POLICY, DEFAULT_WRITER_POLICY, "default_writer_policy"),
-                          parse_policy( spol[0] ? spol : default_spin_policy, SERIES_SPIN_POLICY, DEFAULT_SPIN_POLICY, "default_spin_policy"),
+                          parse_policy(spol[0] ? spol : default_spin_policy, SERIES_SPIN_POLICY, DEFAULT_SPIN_POLICY, "default_spin_policy"),
                           device_id);
 
     if (ret) {

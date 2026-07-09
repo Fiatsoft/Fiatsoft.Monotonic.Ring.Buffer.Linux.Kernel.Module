@@ -11,8 +11,10 @@
 #include <limits.h>
 #include <getopt.h>
 
-#include "ringbuf.h"
+#define LOG_PREFIX "reader_basic"
+
 #include "helpers.h"
+#include "ringbuf_abi.h"
 
 static void usage(const char *prog)
 {
@@ -22,8 +24,10 @@ static void usage(const char *prog)
     printf("Required:\n");
     printf("  --dev PATH          ring device (name, dev-name or full-path)\n");
     printf("\n");
-    printf("Example:\n");
+    printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_device0\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 } 
 
 int main(int argc, char **argv) {
@@ -31,41 +35,42 @@ int main(int argc, char **argv) {
     const char *dev = NULL;
     static struct option opts[] = {
         {"dev",  required_argument, 0, 'd'},
-        {"help", no_argument,       0, 'v'},
+        {"help", no_argument,       0, 'h'},
         {0,0,0,0}
     };
 
     int c;
     while ((c = getopt_long(argc, argv, "d:h", opts, NULL)) != -1) {
         switch (c) {
-        case 'd': dev = optarg; break;
-        case 'h': usage(argv[0]); return 0;
-        default:
-            fprintf(stderr, "usage: %s --dev PATH\n", argv[0]);
-            return 2;
+            case 'd': dev = optarg; break;
+            case 'h': usage(argv[0]); return 0;
+            default:
+                fprintf(stderr, 
+                    "usage: %s --dev PATH\n"
+                    "       %s --help\n",
+                    argv[0], argv[0]);
+                return 2;
         }
     }
     if (!dev) {
-        fprintf(stderr, "%s: --dev required\n", __FILE__);
         usage(argv[0]);
-        return 2;
+        DIE_EC("--dev required", EINVAL, 2);
     }
 
     if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        fprintf(stderr, "%s: --dev '%s' not found\n", __FILE__, dev);
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 2;
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
+
     int fd = open(dev_path, O_RDONLY);
     if (fd < 0) {
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
 
     if (ioctl(fd, RBUF_IOC_CLAIM) != 0) {
         close(fd);
-        die_c("ioctl(CLAIM)",1);
+        DIE("ioctl(CLAIM)");
     }
 
     char buf[128];
@@ -74,17 +79,16 @@ int main(int argc, char **argv) {
     while (1) {
         n = read(fd, buf, sizeof(buf) - 1);
         if (n < 0) {
-            perror("read");
             close(fd);
-            return 1;
+            DIE("read");
         } else if (n == 0) {
             // EOF — should not normally happen for character device
-            printf("[reader] EOF\n");
+            LOG("[reader] EOF\n");
             break;
         }
 
         buf[n] = '\0';
-        printf("[reader] got: %s", buf);
+        LOG("got: %s", buf);
     }
 
     close(fd);

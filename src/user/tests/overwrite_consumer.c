@@ -43,8 +43,10 @@
 #include <limits.h>
 #include <time.h>
 
-#include "ringbuf.h"
+#define LOG_PREFIX "overwrite_consumer"
+
 #include "helpers.h"
+#include "ringbuf_abi.h"
 
 #define READ_BUF (16 * 1024) /* bytes */
 #define TAIL_BUF  (64 * 1024) /* pending bytes buffer */
@@ -58,8 +60,10 @@ static void usage(const char *prog)
     printf("Options:\n");
     printf("  --duration N  run time before exiting (seconds, default 5)\n");
     printf("\n");
-    printf("Example:\n");
-    printf("   %s --dev /dev/ringbuf_device0 --duration 5\n", prog);
+    printf("Examples:\n");
+    printf("  %s --dev /dev/ringbuf_device0 --duration 5\n", prog);
+    printf("  %s --dev ringbuf_device1\n", prog);
+    printf("  %s --dev device2\n", prog);
 }
 
 int main(int argc, char **argv)
@@ -90,33 +94,32 @@ int main(int argc, char **argv)
             usage(argv[0]);
             return 0;
         default:
-            fprintf(stderr, "usage: %s --dev PATH [--duration N]\n", argv[0]);
+            fprintf(stderr, 
+                "usage: %s --dev PATH [--duration N]\n"
+                "       %s --help\n",
+                argv[0], argv[0]);
             return 0;
         }
     }
-
     if (!dev) {
-        fprintf(stderr, "consumer: --dev required\n");
         usage(argv[0]);
-        return 2;
+        DIE_EC("--dev required", EINVAL, 2);
     }
 
-    if (!normalize_dev(dev_path, sizeof(dev_path), dev)) {
-        errno = EINVAL;
-        perror("invalid --dev parameter");
-        return 2;
+    if(!normalize_dev(dev_path, sizeof(dev_path), dev)) {
+        ERR("--dev '%s' not found\n", dev);
+        DIE_EC("invalid --dev parameter", EINVAL, 2);
     }
 
     int fd = open(dev_path, O_RDONLY);
     if (fd < 0) {
         handle_failed_ringbuf_dev_open(dev_path, errno);
-        die_ec("open", errno, 1);
+        DIE_EC("open", errno, 1);
     }
 
     if (ioctl(fd, RBUF_IOC_CLAIM) != 0) {
-        perror("ioctl(CLAIM)");
         close(fd);
-        return 1;
+        DIE("ioctl(CLAIM)");
     }
 
     uint8_t rawbuf[READ_BUF];
@@ -159,7 +162,7 @@ int main(int argc, char **argv)
 
             /* If the read itself is larger than the whole pending buffer, bail. */
             if (want > sizeof(tailbuf)) {
-                fprintf(stderr, "consumer: read larger than buffer\n");
+                ERR("consumer: read larger than buffer\n");
                 break;
             }
 
@@ -233,7 +236,7 @@ done:
     {
         struct rbuf_info info;
         if (ioctl(fd, RBUF_IOC_INFO, &info) == 0) {
-            printf("ioctl INFO: size=%llu cap=%llu head=%llu tail=%llu\n",
+            LOG("ioctl INFO: size=%llu cap=%llu head=%llu tail=%llu\n",
                    (unsigned long long)info.size,
                    (unsigned long long)info.cap,
                    (unsigned long long)info.head,
@@ -246,16 +249,16 @@ done:
     double seconds = (double)duration;
     double mbps = (bytes / seconds) / (1024.0 * 1024.0);
 
-    printf("\nRESULTS (duration=%d s)\n", duration);
-    printf("  values observed : %llu\n", (unsigned long long)total_values);
-    printf("  gaps detected   : %llu\n", (unsigned long long)gaps);
+    LOG("RESULTS (duration=%d s)\n", duration);
+    LOG("  values observed : %llu\n", (unsigned long long)total_values);
+    LOG("  gaps detected   : %llu\n", (unsigned long long)gaps);
     if (recovered_stream)
-        printf("  max gap         : (stream recovered)\n");
+        LOG("  max gap         : (stream recovered)\n");
     else
-        printf("  max gap         : %llu\n",
+        LOG("  max gap         : %llu\n",
             (unsigned long long)max_gap);
-    printf("  resyncs         : %llu\n", (unsigned long long)resyncs);
-    printf("  throughput      : %.2f MB/s\n", mbps);
+    LOG("  resyncs         : %llu\n", (unsigned long long)resyncs);
+    LOG("  throughput      : %.2f MB/s\n", mbps);
 
     close(fd);
     return 0;
