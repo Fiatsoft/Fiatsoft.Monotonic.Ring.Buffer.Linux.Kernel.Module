@@ -140,6 +140,7 @@ struct rbuf_info {
     uint32_t writer_policy;
     uint32_t reader_policy;
     uint32_t spin_policy;
+    uint32_t spin_budget;
     uint32_t numa_node;
     uint32_t flags;
     

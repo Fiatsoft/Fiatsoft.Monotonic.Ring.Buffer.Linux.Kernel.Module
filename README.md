@@ -357,26 +357,28 @@ Spin policy may be changed at runtime by the claimed reader.
 Policy changes affect future waits only; threads already blocked
 continue using the policy active when the wait began.
 
-Adaptive spinning is governed by the module-wide `spin_budget`
-sysfs setting.
+The adaptive spin policy uses a writable per-device `spin_budget. 
+New devices inherit the module-wide default from
+`/sys/class/ringbuf/spin_budget`.
 
 ### Control Interface (`/sys/class/ringbuf`)
 
 This class directory contains module-wide controls and per-device metadata.
 
-| Entry                              | Scope       | Purpose                                       |
-| ---------------------------------- | ----------- | --------------------------------------------- |
-| `add_device`                       | module-wide | Create a new device dynamically               |
-| `remove_device`                    | module-wide | Remove an existing device                     |
-| `default_spin_policy`              | module-wide | Default spin policy for newly created devices |
-| `spin_budget`                      | module-wide | Adaptive spin duration threshold              |
-| `major`                            | module-wide | Major number assigned to the device class     |
-| `ringbuf_<name>/dev`               | per-device  | Major/minor for the device node               |
-| `ringbuf_<name>/device_alloc_node` | per-device  | NUMA allocation node for that device          |
-| `ringbuf_<name>/last_add_message`  | per-device  | Most recent device-allocation note            |
-| `ringbuf_<name>/power`             | per-device  | Standard device power-management hook         |
-| `ringbuf_<name>/subsystem`         | per-device  | Standard sysfs linkage                        |
-| `ringbuf_<name>/uevent`            | per-device  | Standard hotplug/event interface              |
+| Entry                              | Scope       | Purpose                                                |
+| ---------------------------------- | ----------- | ------------------------------------------------------ |
+| `add_device`                       | module-wide | Create a new device dynamically                        |
+| `remove_device`                    | module-wide | Remove an existing device                              |
+| `default_spin_policy`              | module-wide | Default spin policy for newly created devices          |
+| `spin_budget`                      | module-wide | Default adaptive spin_budget for newly created devices |
+| `major`                            | module-wide | Major number assigned to the device class              |
+| `ringbuf_<name>/dev`               | per-device  | Major/minor for the device node                        |
+| `ringbuf_<name>/spin_budget`       | per-device  | Adaptive spin duration threshold                       |
+| `ringbuf_<name>/device_alloc_node` | per-device  | NUMA allocation node for that device                   |
+| `ringbuf_<name>/last_add_message`  | per-device  | Most recent device-allocation note                     |
+| `ringbuf_<name>/power`             | per-device  | Standard device power-management hook                  |
+| `ringbuf_<name>/subsystem`         | per-device  | Standard sysfs linkage                                 |
+| `ringbuf_<name>/uevent`            | per-device  | Standard hotplug/event interface                       |
 
 #### Examples
 
@@ -479,10 +481,12 @@ Alternatively, use `ch_spin_policy` utility:
 ### Change spin budget
 
 ```bash
-echo "msft 5000" | sudo tee /sys/class/ringbuf/spin_budget
-```
+# Default for future devices
+echo 10000 | sudo tee /sys/class/ringbuf/spin_budget
 
-The present `/sys/class/ringbuf/spin_budget` is the only means to influence the spin-budgeting for a device, which is global/module-wide; a per device `ring_dev.spin_budget` is planned.
+# Override one existing device
+echo 20000 | sudo tee /sys/class/ringbuf/ringbuf_msft/spin_budget
+```
 
 ### Query device state
 

@@ -35,7 +35,7 @@
 
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("fiatsoft.com");
-MODULE_DESCRIPTION("ringbuf - SPSC ring with NUMA, per-device policies/feedback, telemetry, runtime configuration and support for extra unserialized-writers/observer-projections");
+MODULE_DESCRIPTION("ringbuf - SPSC ring with NUMA, per-device policies/feedback, telemetry, runtime configuration and support for observer-projections");
 MODULE_VERSION("0.5.1");
 
 #define RBUF_FIATSOFT_PROJECT_ID "Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module"
@@ -189,6 +189,14 @@ static const struct file_operations ring_fops = {
     .unlocked_ioctl = ring_ioctl,
 };
 
+/* trim helper */
+static void trim_ws(char *s)
+{
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t'))
+        s[--n] = '\0';
+}
+
 /* per-device sysfs: last_add_message */
 static ssize_t last_add_message_show(struct device *dev,
                                      struct device_attribute *attr,
@@ -212,6 +220,46 @@ static ssize_t device_alloc_node_show(struct device *dev,
     return scnprintf(buf, PAGE_SIZE, "%d\n", r->alloc_node);
 }
 static DEVICE_ATTR_RO(device_alloc_node);
+
+/* per-device sysfs: spin_budget */
+static ssize_t device_spin_budget_show(struct device *dev,
+                                      struct device_attribute *attr,
+                                      char *buf)
+{
+    struct ring_dev *r = dev_get_drvdata(dev);
+    if (!r)
+        return scnprintf(buf, PAGE_SIZE, "%d\n", spin_budget);
+    return scnprintf(buf, PAGE_SIZE, "%d\n", r->spin_budget);
+}
+static ssize_t device_spin_budget_store(struct device *dev,
+                                        struct device_attribute *attr,
+                                        const char *buf,
+                                        size_t count)
+{
+    u32 value = 0;
+    struct ring_dev *r = dev_get_drvdata(dev);
+    // if (!r)
+    //     BUG_ON(!r); //return -ENODEV; //scnprintf(buf, PAGE_SIZE, "%d\n", spin_budget); //assert?
+    if (kstrtou32(buf, 10, &value) || value == 0) {
+        pr_warn("ringbuf: invalid spin_budget '%s'; using default /sys/class/ringbuf/spin_budget\n", buf);
+        r->spin_budget = spin_budget;
+        return -EINVAL;
+    }
+    if (!value)
+        value = spin_budget;
+
+    r->spin_budget = value;
+    return count;
+}
+// static DEVICE_ATTR_RW(spin_budget);
+// DEVICE_ATTR_RW_NAMED(spin_budget,
+//                      device_spin_budget_show,
+//                      device_spin_budget_store);
+static struct device_attribute dev_attr_spin_budget =
+    __ATTR(spin_budget,
+           0644,
+           device_spin_budget_show,
+           device_spin_budget_store);
 
 static int wait_for_space_policy(struct ring_dev *r)
 {
@@ -262,7 +310,8 @@ static int wait_for_space_policy(struct ring_dev *r)
             {
 
                 /* bounded spin phase */
-                for (i = 0; i < spin_budget; ++i)
+                u32 budget = READ_ONCE(r->spin_budget);
+                for (i = 0; i < budget; ++i)
                 {
 
                     if (signal_pending(current))
@@ -759,6 +808,7 @@ void ring_fill_info(struct ring_dev *r, struct rbuf_info *info)
     info->reader_policy = r->reader_policy;
     info->writer_policy = r->writer_policy;
     info->spin_policy = r->spin_policy;
+    info->spin_budget = r->spin_budget;
     info->flags = 0; // info->flags = r->flags;
     info->numa_node = r->alloc_node;
     memset(info->reserved, 0, sizeof(info->reserved));
@@ -1112,6 +1162,8 @@ static int ring_create_one(const char *name,
     r->writer_policy = wpol;
     r->spin_policy = spol;
 
+    r->spin_budget = spin_budget;
+
     mutex_lock(&minor_table_lock);
 
     if (ring_find_by_name(canonical)) {
@@ -1180,6 +1232,11 @@ static int ring_create_one(const char *name,
     ret = device_create_file(r->device, &dev_attr_device_alloc_node);
     if (ret)
         pr_warn("%s: device_create_file(device_alloc_node) failed: %d\n",
+                r->name, ret);
+
+    ret = device_create_file(r->device, &dev_attr_spin_budget);
+    if (ret)
+        pr_warn("%s: device_create_file(spin_budget) failed: %d\n",
                 r->name, ret);
 
     ringbuf_debugfs_add(r);
@@ -1260,14 +1317,6 @@ static int ring_destroy_one(const char *name)
     kref_put(&r->refcount, ring_dev_release);
 
     return 0;
-}
-
-/* trim helper */
-static void trim_ws(char *s)
-{
-    size_t n = strlen(s);
-    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t'))
-        s[--n] = '\0';
 }
 
 /* expects 'name=foo size=4096 node=1' or 'foo' */
@@ -1457,6 +1506,9 @@ static ssize_t spin_budget_store(const struct class *class, const struct class_a
     return count;
 }
 static CLASS_ATTR_RW(spin_budget);
+// CLASS_ATTR_RW_NAMED(spin_budget,
+//                     class_spin_budget_show,
+//                     class_spin_budget_store);
 
 /* init / exit */
 static int __init ringbuf_init(void)

@@ -116,7 +116,7 @@ stream progression rather than strict ordered delivery guarantees.
 | `multi_writers_stress.c` | Concurrent writer stress validation |
 | `multi-writer.sh`        | Multiwriter orchestration harness   |
 | `spin_policy.c`          | Spin-policy behavior comparison     |
-| `spin_budget.sh`         | Adaptive spin-budget comparison     |
+| `spin_budget.sh`         | Adaptive spin-budget validation     |
 
 These tests focus on:
 
@@ -181,3 +181,13 @@ The suite intentionally mixes:
 
 Some tools are intended primarily for development diagnostics and
 benchmark iteration rather than strict pass/fail automation.
+
+---
+
+# Privledged Tests
+
+| Test                      | Requires sudo |
+| ------------------------- | ------------- |
+| insmod_policy_coverage.sh | ✓             |
+| multi-writer.sh           | ✓             |
+| spin_budget.sh            | ✓             |
