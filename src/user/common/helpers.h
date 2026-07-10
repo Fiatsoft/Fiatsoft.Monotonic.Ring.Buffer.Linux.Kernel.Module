@@ -26,15 +26,6 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 
-/* extern const char *LOG_PREFIX; */
-
-/* #define INFO(...) \
-    printf("[%s] " __VA_ARGS__, LOG_PREFIX)
-#define WARN(...) \
-    fprintf(stderr,"[%s] warning: " __VA_ARGS__, LOG_PREFIX)
-#define FAIL(...) \
-    fprintf(stderr,"[%s] FAIL: " __VA_ARGS__, LOG_PREFIX) */
-
 #ifndef LOG_PREFIX
 #define LOG_PREFIX "+"
 #endif
@@ -45,22 +36,22 @@
 #define ERR(...) \
     fprintf(stderr, "[" LOG_PREFIX "] " __VA_ARGS__)
 
-#define DIE(msg)                             \
-    do {                                     \
+#define DIE(msg)                              \
+    do {                                      \
         fprintf(stderr, "[%s] ", LOG_PREFIX); \
-        die((msg));                          \
+        die((msg));                           \
     } while (0)
 
-#define DIE_C(msg, code)                     \
-    do {                                     \
+#define DIE_C(msg, code)                      \
+    do {                                      \
         fprintf(stderr, "[%s] ", LOG_PREFIX); \
-        die_c((msg), (code));                \
+        die_c((msg), (code));                 \
     } while (0)
 
-#define DIE_EC(msg, err, code)               \
-    do {                                     \
+#define DIE_EC(msg, err, code)                \
+    do {                                      \
         fprintf(stderr, "[%s] ", LOG_PREFIX); \
-        die_ec((msg), (err), (code));        \
+        die_ec((msg), (err), (code));         \
     } while (0)
 
 #define PRINT_FMT(size, fmt, ...) do {        \

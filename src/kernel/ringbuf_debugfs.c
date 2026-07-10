@@ -93,6 +93,7 @@ static int ring_info_show(struct seq_file *m, void *v)
     seq_printf(m, "writer_policy=%u (%s)\n", info.writer_policy, rbuf_to_str(info.writer_policy));
     seq_printf(m, "reader_policy=%u (%s)\n", info.reader_policy, rbuf_to_str(info.reader_policy));
     seq_printf(m, "spin_policy=%u (%s)\n", info.spin_policy, rbuf_to_str(info.spin_policy));
+    seq_printf(m, "spin_budget=%d\n", info.spin_budget);
     seq_printf(m, "numa_node=%d\n", info.numa_node);
     seq_printf(m, "flags=0x%08x (b%s)\n", info.flags, get_binary_str(info.flags, bin_str_buf));
     seq_printf(m, "reserved[0]=0x%08x (b%s)\n", info.reserved[0], get_binary_str(info.reserved[0], bin_str_buf));

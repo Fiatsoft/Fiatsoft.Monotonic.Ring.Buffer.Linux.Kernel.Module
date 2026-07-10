@@ -4,84 +4,35 @@
 
 set -euo pipefail
 
-SCRIPT_BASE="$(basename "$0")"
-SCRIPT_BASE="${SCRIPT_BASE%.*}"
-TEST_NAME="${TEST_NAME:-ringbuf_test_${SCRIPT_BASE}_$$}"
-: "${DEV:=$TEST_NAME}"
-DEV_PATH="/dev/$DEV"
-: "${DURATION:=5}"
-
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-if ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
-    :
-else
-    ROOT="$SCRIPT_DIR/../../.."
-    ROOT="$(cd "$ROOT" && pwd)"
-fi
+ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || cd "$SCRIPT_DIR/../../.." && pwd)"
 
-CH_SPIN_POLICY="$ROOT/build/user/tools/ch_spin_policy"
-THROUGHPUT="$ROOT/build/user/tools/throughput_benchmark"
-LATENCY="$ROOT/build/user/tools/latency_benchmark"
+CLASS_SPIN="/sys/class/ringbuf/spin_budget"
+DEV_A="ringbuf_spin_budget_a_$$"
+DEV_B="ringbuf_spin_budget_b_$$"
+DEV_A_ATTR="/sys/class/ringbuf/$DEV_A/spin_budget"
+DEV_B_ATTR="/sys/class/ringbuf/$DEV_B/spin_budget"
 
-echo "== Ringbuf Benchmark =="
-echo "== setup =="
-
-INSERTED_MOD=0
-CREATED_DEV=0
-
-if ! lsmod | grep -q '^ringbuf'; then
-    echo "[$SCRIPT_BASE] loading module"
-    sudo insmod "$ROOT/build/kernel/ringbuf.ko"
-    INSERTED_MOD=1
-fi
-
-if [[ ! -c "$DEV_PATH" ]]; then
-    echo "[$SCRIPT_BASE] creating device $DEV"
-    echo "name=${DEV#ringbuf_} size=4194304 writer_policy=overwrite reader_policy=full" \
-        | sudo tee /sys/class/ringbuf/add_device >/dev/null
-    CREATED_DEV=1
-    sleep 0.2
-fi
-
-echo "[$SCRIPT_BASE] using device: $DEV_PATH"
-echo
-
-run_test() {
-    local mode="$1"
-    local budget="$2"
-
-    echo "---- mode=$mode budget=$budget ----"
-
-    sudo "$CH_SPIN_POLICY" --dev "$DEV_PATH" "$mode"
-    printf '%s\n' "$budget" | sudo tee /sys/class/ringbuf/spin_budget >/dev/null
-
-    sleep 0.2
-
-    echo "[throughput]"
-    "$THROUGHPUT" --dev "$DEV" --duration "$DURATION"
-
-    echo
-    echo "[latency]"
-    "$LATENCY" --dev "$DEV" --duration "$DURATION"
-
-    echo
+orig_class_budget="$(cat "$CLASS_SPIN")"
+cleanup() {
+    printf '%s\n' "$orig_class_budget" | sudo tee "$CLASS_SPIN" >/dev/null 2>&1 || true
+    sudo sh -c "echo ${DEV_A#ringbuf_} > /sys/class/ringbuf/remove_device" >/dev/null 2>&1 || true
+    sudo sh -c "echo ${DEV_B#ringbuf_} > /sys/class/ringbuf/remove_device" >/dev/null 2>&1 || true
 }
+trap cleanup EXIT
 
-run_test busy 0
-run_test adaptive 1024
-run_test adaptive 4096
-run_test sleep 0
+echo "[spin_budget] original class default: $orig_class_budget"
 
-echo "== cleanup =="
+echo 123 | sudo tee "$CLASS_SPIN" >/dev/null
+echo "[spin_budget] class default set to 123"
 
-if [[ "$CREATED_DEV" -eq 1 ]]; then
-    echo "[$SCRIPT_BASE] removing device"
-    echo "${DEV#ringbuf_}" | sudo tee /sys/class/ringbuf/remove_device >/dev/null
-fi
+sudo sh -c "echo ${DEV_A#ringbuf_} | sudo tee /sys/class/ringbuf/add_device" >/dev/null
+test "$(cat "$DEV_A_ATTR")" = "123"
 
-if [[ "$INSERTED_MOD" -eq 1 ]]; then
-    echo "[$SCRIPT_BASE] unloading module"
-    sudo rmmod ringbuf
-fi
+echo 777 | sudo tee "$DEV_A_ATTR" >/dev/null
+test "$(cat "$DEV_A_ATTR")" = "777"
 
-echo "== done =="
+sudo sh -c "echo ${DEV_B#ringbuf_} | sudo tee /sys/class/ringbuf/add_device" >/dev/null
+test "$(cat "$DEV_B_ATTR")" = "123"
+
+echo "[spin_budget] PASS"

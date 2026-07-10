@@ -54,6 +54,7 @@ struct ring_dev {
     spinlock_t lock;
     wait_queue_head_t readq, writeq;
     enum rbuf_spin_policy spin_policy;
+    u32 spin_budget;
     unsigned int writers_waiting;
     struct kref refcount;
     bool dead;

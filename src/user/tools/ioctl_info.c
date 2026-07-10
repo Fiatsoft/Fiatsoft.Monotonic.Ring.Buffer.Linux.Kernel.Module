@@ -90,6 +90,7 @@ int main(int argc, char **argv)
     printf("writer_policy=%u (%s)\n", info.writer_policy, rbuf_to_str(info.writer_policy));
     printf("reader_policy=%u (%s)\n", info.reader_policy, rbuf_to_str(info.reader_policy));
     printf("spin_policy=%u (%s)\n", info.spin_policy, rbuf_to_str(info.spin_policy));
+    printf("spin_budget=%d\n", info.spin_budget);
     printf("numa_node=%d\n", info.numa_node);
     printf("flags=0x%08x (b%s)\n", info.flags, get_binary_str(info.flags, bin_str_buf));
     printf("reserved[0]=0x%08x (b%s)\n", info.reserved[0], get_binary_str(info.reserved[0], bin_str_buf));
