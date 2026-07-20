@@ -120,6 +120,8 @@ bool normalize_dump(char *out, size_t sz, const char *in);
 
 void trim_ws(char *s);
 
+void trim_ws_inplace(char *s);
+
 /*
 USAGE:
 run_cmd((char *[]) {

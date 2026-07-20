@@ -5,6 +5,7 @@
 Hosted at https://github.com/Fiatsoft/Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module
 
 **Project Status**: **Beta release.**  
+**Version:** `0.5.3`
 
 ## Shared Memory-Mapped Ring Buffer  
 
@@ -347,6 +348,7 @@ Only one writer may hold the device open at a time. Additional write opens fail 
 | `ADVANCE`     | Advance reader progression |
 | `SPIN_POLICY` | Change device spin policy  |
 | `FLUSH`       | Flush device contents      |
+| `SPIN_BUDGET` | Change device spin budget  |
 
 See general examples [below](#examples).
 

@@ -91,15 +91,6 @@ struct ring_dump_ctx {
     u64 end;
 };
 
-// struct ringbuf_state {
-//     uint64_t head;
-//     uint64_t tail;
-//     uint8_t claimed;
-//     uint64_t total_size;
-//     uint64_t data_capacity;
-//     pid_t owner_pid;
-// };
-
 void ring_fill_info(struct ring_dev *r, struct rbuf_info *info);
 
 /* helper to get capacity */

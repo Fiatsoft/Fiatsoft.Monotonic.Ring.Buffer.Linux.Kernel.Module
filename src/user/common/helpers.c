@@ -181,6 +181,34 @@ void trim_ws(char *s) {
     while (n && (s[n-1] == '\n' || s[n-1] == '\r' || s[n-1] == ' ' || s[n-1] == '\t')) s[--n] = '\0';
 }
 
+
+void trim_ws_inplace(char *s)
+{
+    char *start;
+    char *end;
+
+    if (!s)
+        return;
+
+    while (*s == ' ' ||
+           *s == '\t' ||
+           *s == '\n' ||
+           *s == '\r') {
+        memmove(s, s + 1, strlen(s));
+    }
+
+    start = s;
+    end = s + strlen(s);
+
+    while (end > start &&
+           (end[-1] == ' ' ||
+            end[-1] == '\t' ||
+            end[-1] == '\n' ||
+            end[-1] == '\r')) {
+        *--end = '\0';
+    }
+}
+
 void run_cmd(char *const argv[], bool verbose)
 {
     size_t total = 0;

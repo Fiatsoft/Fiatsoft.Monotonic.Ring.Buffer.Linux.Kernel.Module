@@ -4,12 +4,14 @@
 
 set -euo pipefail
 
+SCRIPT_BASE="$(basename "$0")"
+SCRIPT_BASE="${SCRIPT_BASE%.*}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || cd "$SCRIPT_DIR/../../.." && pwd)"
 
 CLASS_SPIN="/sys/class/ringbuf/spin_budget"
-DEV_A="ringbuf_spin_budget_a_$$"
-DEV_B="ringbuf_spin_budget_b_$$"
+DEV_A="ringbuf_${SCRIPT_BASE}_a_$$"
+DEV_B="ringbuf_${SCRIPT_BASE}_b_$$"
 DEV_A_ATTR="/sys/class/ringbuf/$DEV_A/spin_budget"
 DEV_B_ATTR="/sys/class/ringbuf/$DEV_B/spin_budget"
 

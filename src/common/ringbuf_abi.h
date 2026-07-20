@@ -35,6 +35,7 @@
 #define RBUF_IOC_QUERY_STATE _IOR(RBUF_IOC_MAGIC, 4, struct ringbuf_state)
 #define RBUF_IOC_SPIN_POLICY _IOW(RBUF_IOC_MAGIC, 5, int)
 #define RBUF_IOC_FLUSH       _IOW(RBUF_IOC_MAGIC, 6, int)
+#define RBUF_IOC_SPIN_BUDGET _IOW(RBUF_IOC_MAGIC, 7, uint32_t)
 
 #define RBUF_MASTER_LIST(X) \
     X(RBUF_READER_FRESH,     "fresh",     SERIES_READER_POLICY, 0)   \
@@ -200,5 +201,7 @@ struct ringbuf_state {
     uint64_t data_capacity;
     int32_t owner_pid;
 };
+
+#define RBUF_MAX_SPIN_BUDGET 100000000U
 
 #endif

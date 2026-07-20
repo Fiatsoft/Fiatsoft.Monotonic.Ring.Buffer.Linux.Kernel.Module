@@ -36,7 +36,7 @@
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("fiatsoft.com");
 MODULE_DESCRIPTION("ringbuf - SPSC ring with NUMA, per-device policies/feedback, telemetry, runtime configuration and support for observer-projections");
-MODULE_VERSION("0.5.2");
+MODULE_VERSION("0.5.3");
 
 #define RBUF_FIATSOFT_PROJECT_ID "Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module"
 
@@ -87,6 +87,7 @@ MODULE_PARM_DESC(default_reader_policy, "Default global reader policy: fresh|ful
 module_param(default_writer_policy, charp, 0644);
 MODULE_PARM_DESC(default_writer_policy, "Default global writer policy: block|overwrite|drop");
 
+// #define RBUF_MAX_SPIN_BUDGET 100000000U
 static char *default_spin_policy = "adaptive";
 module_param(default_spin_policy, charp, 0644);
 MODULE_PARM_DESC(default_spin_policy, "Spin policy for writer when full: busy|adaptive|sleep");
@@ -221,6 +222,17 @@ static ssize_t device_alloc_node_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(device_alloc_node);
 
+static int ringbuf_validate_spin_budget(u32 budget)
+{
+    if (budget == 0)
+        return -EINVAL;
+
+    if (budget > RBUF_MAX_SPIN_BUDGET)
+        return -ERANGE;
+
+    return 0;
+}
+
 /* per-device sysfs: spin_budget */
 static ssize_t device_spin_budget_show(struct device *dev,
                                       struct device_attribute *attr,
@@ -236,25 +248,25 @@ static ssize_t device_spin_budget_store(struct device *dev,
                                         const char *buf,
                                         size_t count)
 {
-    u32 value = 0;
     struct ring_dev *r = dev_get_drvdata(dev);
-    // if (!r)
-    //     BUG_ON(!r); //return -ENODEV; //scnprintf(buf, PAGE_SIZE, "%d\n", spin_budget); //assert?
-    if (kstrtou32(buf, 10, &value) || value == 0) {
-        pr_warn("ringbuf: invalid spin_budget '%s'; using default /sys/class/ringbuf/spin_budget\n", buf);
-        r->spin_budget = spin_budget;
-        return -EINVAL;
-    }
-    if (!value)
-        value = spin_budget;
+    u32 value;
+    int ret;
 
-    r->spin_budget = value;
+    if (!r)
+        return -ENODEV;
+
+    ret = kstrtou32(buf, 10, &value);
+    if (ret)
+        return ret;
+
+    ret = ringbuf_validate_spin_budget(value);
+    if (ret)
+        return ret;
+
+    WRITE_ONCE(r->spin_budget, value);
+
     return count;
 }
-// static DEVICE_ATTR_RW(spin_budget);
-// DEVICE_ATTR_RW_NAMED(spin_budget,
-//                      device_spin_budget_show,
-//                      device_spin_budget_store);
 static struct device_attribute dev_attr_spin_budget =
     __ATTR(spin_budget,
            0644,
@@ -791,10 +803,6 @@ static bool ring_is_idle(struct ring_dev *r)
      * continue using the previously selected
      * behavior until re-entry.
      */
-    // if (atomic_read(&r->writers_waiting) != 0)
-    //     return false;
-
-    // return true;
     return READ_ONCE(r->writers_waiting) == 0;
 }
 
@@ -807,8 +815,8 @@ void ring_fill_info(struct ring_dev *r, struct rbuf_info *info)
     info->tail = smp_load_acquire(&r->shm->tail);
     info->reader_policy = r->reader_policy;
     info->writer_policy = r->writer_policy;
-    info->spin_policy = r->spin_policy;
-    info->spin_budget = r->spin_budget;
+    info->spin_policy = READ_ONCE(r->spin_policy);
+    info->spin_budget = READ_ONCE(r->spin_budget);
     info->flags = 0; // info->flags = r->flags;
     info->numa_node = r->alloc_node;
     memset(info->reserved, 0, sizeof(info->reserved));
@@ -969,7 +977,6 @@ static long ring_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
             WRITE_ONCE(r->spin_policy, user_pol);
 
-            
             /*
             * Encourage sleeping writers to re-evaluate
             * wait conditions under the new policy.
@@ -1003,6 +1010,30 @@ static long ring_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
             wake_up_interruptible(&r->readq);
             wake_up_interruptible(&r->writeq);
+            return 0;
+        }
+        
+        case RBUF_IOC_SPIN_BUDGET:
+        {
+            uint32_t budget;
+
+            if (copy_from_user(&budget,
+                            (void __user *)arg,
+                            sizeof(budget)))
+                return -EFAULT;
+
+            if (budget == 0)
+                return -EINVAL;
+
+            if (file->private_data != r->reader_fd)
+                return -EPERM;
+
+            int invalid;
+            if ((invalid = ringbuf_validate_spin_budget(budget)))
+                return invalid;
+
+            WRITE_ONCE(r->spin_budget, budget);
+
             return 0;
         }
 
@@ -1498,13 +1529,23 @@ static ssize_t spin_budget_show(const struct class *class, const struct class_at
 }
 static ssize_t spin_budget_store(const struct class *class, const struct class_attribute *attr, const char *buf, size_t count)
 {
-    unsigned int v;
-    if (kstrtouint(buf, 10, &v))
-        return -EINVAL;
-    spin_budget = v;
-    pr_info("ringbuf: spin_budget set to %u\n", spin_budget);
+    unsigned int value;
+    int ret;
+
+    ret = kstrtouint(buf, 10, &value);
+    if (ret)
+        return ret;
+
+    ret = ringbuf_validate_spin_budget(value);
+    if (ret)
+        return ret;
+
+    WRITE_ONCE(spin_budget, value);
+
+    pr_info("ringbuf: spin_budget set to %u\n", value);
     return count;
 }
+
 static CLASS_ATTR_RW(spin_budget);
 // CLASS_ATTR_RW_NAMED(spin_budget,
 //                     class_spin_budget_show,

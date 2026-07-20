@@ -12,6 +12,8 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 
+#define LOG_PREFIX "ch_spin_policy"
+
 #include "helpers.h"
 #include "ringbuf_abi.h"
 
@@ -23,23 +25,6 @@ static void usage(const char *prog)
     printf("Examples:\n");
     printf("  %s --dev /dev/ringbuf_msft sleep\n", prog);
     printf("  echo busy | %s --dev /dev/ringbuf_msft\n", prog);
-}
-
-static void trim_ws_inplace(char *s)
-{
-    char *start, *end;
-
-    if (!s)
-        return;
-
-    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')
-        memmove(s, s + 1, strlen(s));
-
-    start = s;
-    end = s + strlen(s);
-    while (end > start &&
-           (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\n' || end[-1] == '\r'))
-        *--end = '\0';
 }
 
 static bool parse_policy_token(const char *s, int *out)
