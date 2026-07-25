@@ -36,7 +36,7 @@
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("fiatsoft.com");
 MODULE_DESCRIPTION("ringbuf - SPSC ring with NUMA, per-device policies/feedback, telemetry, runtime configuration and support for observer-projections");
-MODULE_VERSION("0.5.3");
+MODULE_VERSION("0.5.4");
 
 #define RBUF_FIATSOFT_PROJECT_ID "Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module"
 
@@ -111,6 +111,7 @@ static int device_nodes[MAX_DEVICES];
 static int device_nodes_count;
 module_param_array(device_nodes, int, &device_nodes_count, 0444);
 
+
 /* prototypes for sysfs */
 static ssize_t add_device_store(const struct class *class,
                                 const struct class_attribute *attr,
@@ -124,6 +125,7 @@ static ssize_t major_show(const struct class *class,
 static CLASS_ATTR_RO(major);
 static CLASS_ATTR_WO(add_device);
 static CLASS_ATTR_WO(remove_device);
+#define ADD_DEVICE_CMD_MAX 256
 
 static bool verbose = false;
 module_param(verbose, bool, 0644);
@@ -273,15 +275,27 @@ static struct device_attribute dev_attr_spin_budget =
            device_spin_budget_show,
            device_spin_budget_store);
 
+/*
+ * SPSC invariant:
+ *
+ * While blocked, this writer cannot advance head and no
+ * other writer exists. Only the claimed reader can change
+ * queue occupancy by advancing tail.
+ *
+ * Any tail movement is therefore sufficient to re-evaluate
+ * write progress in ring_write(), the caller. We therefore 
+ * only monitor tail here.
+ */
 static int wait_for_space_policy(struct ring_dev *r)
 {
-    u64 head, tail, used;
+    u64 tail, new_tail;
     u64 cap;
     unsigned int i;
 
     if (!r || !r->shm)
         return -EINVAL;
     
+    tail = READ_ONCE(r->shm->tail);
     cap = cap_of(r);
 
     switch (r->spin_policy)
@@ -304,11 +318,8 @@ static int wait_for_space_policy(struct ring_dev *r)
                 if (READ_ONCE(r->dead))
                     return -ESHUTDOWN;
 
-                head = READ_ONCE(r->shm->head);
-                tail = READ_ONCE(r->shm->tail);
-                used = head - tail;
-
-                if (used < cap)
+                new_tail = READ_ONCE(r->shm->tail);
+                if (new_tail != tail)
                     return 0;
 
                 cpu_relax();
@@ -331,11 +342,8 @@ static int wait_for_space_policy(struct ring_dev *r)
                     if (READ_ONCE(r->dead))
                         return -ESHUTDOWN;
 
-                    head = READ_ONCE(r->shm->head);
-                    tail = READ_ONCE(r->shm->tail);
-                    used = head - tail;
-
-                    if (used < cap)
+                    new_tail = READ_ONCE(r->shm->tail);
+                    if (new_tail != tail)
                         return 0;
 
                     cpu_relax();
@@ -1355,9 +1363,10 @@ static ssize_t add_device_store(const struct class *class,
                                 const struct class_attribute *attr,
                                 const char *buf, size_t count)
 {
-    char tmp[256];
-    char key[64], val[128];
-    char name_in[64] = {0};
+    char tmp[ADD_DEVICE_CMD_MAX];
+    char name_in[MAX_NAME_LEN] = {0};
+    char key[64];
+    char val[128];
     unsigned int size = PAGE_SIZE;
     int node = -1;
     char rpol[32] = "";
@@ -1366,20 +1375,25 @@ static ssize_t add_device_store(const struct class *class,
     int device_id = -1;
     char *p, *tok;
     int ret;
+    size_t len;
 
-    if (count == 0 || count >= sizeof(tmp))
+    if (count == 0)
         return -EINVAL;
+    if (count >= sizeof(tmp))
+        return -E2BIG;
 
-    memcpy(tmp, buf, count);
-    tmp[count] = '\0';
+    len = min(count, sizeof(tmp) - 1);
+    memcpy(tmp, buf, len);
+    tmp[len] = '\0';
     trim_ws(tmp);
 
-    if (strchr(tmp, '=') == NULL) {
+    /* parse either bare name or key=value tokens */
+    if (!strchr(tmp, '=')) {
         strscpy(name_in, tmp, sizeof(name_in));
     } else {
         p = tmp;
         while ((tok = strsep(&p, " \t")) != NULL) {
-            if (!tok[0])
+            if (!*tok)
                 continue;
 
             if (sscanf(tok, "%63[^=]=%127s", key, val) != 2)
@@ -1419,7 +1433,7 @@ static ssize_t add_device_store(const struct class *class,
         }
     }
 
-    if (!name_in[0])
+    if (!*name_in)
         return -EINVAL;
 
     if (!strncmp(name_in, DEVICE_BASENAME "_", strlen(DEVICE_BASENAME "_")))

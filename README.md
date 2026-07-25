@@ -5,7 +5,7 @@
 Hosted at https://github.com/Fiatsoft/Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module
 
 **Project Status**: **Beta release.**  
-**Version:** `0.5.3`
+**Version:** `0.5.4`
 
 ## Shared Memory-Mapped Ring Buffer  
 
@@ -234,6 +234,12 @@ make
 Build output lives under `build/`, including the kernel module and user-space tools/tests.
 
 ---
+
+### Build-time configuration
+
+| Macro      | Meaning                                                                                                      | Default   |
+| ---------- | ------------------------------------------------------------------------------------------------------------ | --------- |
+| `DATA_CAP` | Optional compile-time maximum ring capacity (must be power of two). Larger requested capacities are clamped. | undefined |
 
 ## Loading the module
 
