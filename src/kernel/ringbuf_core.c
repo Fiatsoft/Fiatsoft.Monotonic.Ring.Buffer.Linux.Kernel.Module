@@ -36,7 +36,7 @@
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("fiatsoft.com");
 MODULE_DESCRIPTION("ringbuf - SPSC ring with NUMA, per-device policies/feedback, telemetry, runtime configuration and support for observer-projections");
-MODULE_VERSION("0.5.4");
+MODULE_VERSION("0.5.5");
 
 #define RBUF_FIATSOFT_PROJECT_ID "Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module"
 
@@ -113,6 +113,7 @@ module_param_array(device_nodes, int, &device_nodes_count, 0444);
 
 
 /* prototypes for sysfs */
+
 static ssize_t add_device_store(const struct class *class,
                                 const struct class_attribute *attr,
                                 const char *buf, size_t count);
@@ -1071,14 +1072,20 @@ static int parse_policy(const char *value,
     return ret;
 }
 
-static struct ring_dev *ring_find_by_name(const char *canonical)
+static struct ring_dev *
+ring_find_by_name(const char *name, int *idx_out)
 {
     int i;
 
-    for (i = 0; i < MAX_DEVICES; ++i) {
-        if (ring_table[i] &&
-            strcmp(ring_table[i]->name, canonical) == 0)
+    for (i = 0; i < MAX_DEVICES; i++) {
+        if (!ring_table[i])
+            continue;
+
+        if (!strcmp(ring_table[i]->name, name)) {
+            if (idx_out != NULL)
+                *idx_out = i;
             return ring_table[i];
+        }
     }
 
     return NULL;
@@ -1124,14 +1131,12 @@ static int ring_create_one(const char *name,
 
     data_cap = (u32)req_size;
 
-    if (node_to_use < 0)
-        node_to_use = numa_node_id();
-
     cap_pow2 = next_pow2(data_cap);
 #ifdef DATA_CAP
     if (cap_pow2 > (u32)DATA_CAP) {
-        pr_warn("ringbuf: requested %u > DATA_CAP(%u); clamping to %u\n",
+        pr_warn("ringbuf: requested size %u rounded to %u exceeds DATA_CAP (%u); clamping to %u\n",
                 (unsigned int)data_cap,
+                (unsigned int)DATA_CAP,
                 (unsigned int)DATA_CAP,
                 (unsigned int)DATA_CAP);
         cap_pow2 = (u32)DATA_CAP;
@@ -1175,11 +1180,24 @@ static int ring_create_one(const char *name,
     r->size = PAGE_ALIGN(sizeof(struct rbuf_shm) + (size_t)r->capacity);
 
 #ifdef CONFIG_NUMA
+    /* -1 means "current NUMA node". */
+    if (node_to_use < 0)
+        node_to_use = numa_node_id();
+
+    /* Reject invalid NUMA nodes. */
+    if (node_to_use >= nr_node_ids ||
+        !node_possible(node_to_use)) {
+        pr_err("ringbuf: invalid NUMA node %d (valid nodes: 0-%d)\n",
+               node_to_use, nr_node_ids - 1);
+        return -EINVAL;
+    }
+
 #ifdef HAVE_VMALLOC_NODE
     r->vmem = vmalloc_node(r->size, node_to_use);
 #else
     r->vmem = vmalloc_user(r->size);
 #endif
+
 #else
     r->vmem = vmalloc_user(r->size);
 #endif
@@ -1205,7 +1223,7 @@ static int ring_create_one(const char *name,
 
     mutex_lock(&minor_table_lock);
 
-    if (ring_find_by_name(canonical)) {
+    if (ring_find_by_name(canonical,NULL)) {
         pr_err("ringbuf: device '%s' already exists\n",
             canonical);
         ret = -EEXIST;
@@ -1327,22 +1345,17 @@ void ring_dev_release(struct kref *ref)
 static int ring_destroy_one(const char *name)
 {
     struct ring_dev *r = NULL;
-    int i;
+    int slot_idx;
 
     mutex_lock(&minor_table_lock);
 
-    for (i = 0; i < MAX_DEVICES; ++i) {
-        if (ring_table[i] && strcmp(ring_table[i]->name, name) == 0) {
-            r = ring_table[i];
-            ring_table[i] = NULL; // detach first
-            break;
-        }
-    }
-    
+    r = ring_find_by_name(name, &slot_idx);
     if (!r) {
         mutex_unlock(&minor_table_lock);
         return -ENOENT;
     }
+
+    ring_table[slot_idx] = NULL;
 
     mutex_unlock(&minor_table_lock);
 
@@ -1358,7 +1371,30 @@ static int ring_destroy_one(const char *name)
     return 0;
 }
 
-/* expects 'name=foo size=4096 node=1' or 'foo' */
+/*
+ * add_device syntax:
+ *
+ *      foo
+ *
+ * or
+ *
+ *      name=<string>
+ *      size=<bytes>
+ *      node=<numa-node>
+ *      reader_policy=<...>
+ *      writer_policy=<...>
+ *      spin_policy=<...>
+ *
+ * NUMA node:
+ *
+ *      node=-1
+ *          Allocate on the current NUMA node.
+ *
+ *      node>=0
+ *          Allocate on the specified NUMA node.
+ *
+ *          The node must exist or the request fails with -EINVAL.
+ */
 static ssize_t add_device_store(const struct class *class,
                                 const struct class_attribute *attr,
                                 const char *buf, size_t count)
@@ -1442,9 +1478,9 @@ static ssize_t add_device_store(const struct class *class,
                 strlen(name_in) - strlen(DEVICE_BASENAME "_") + 1);
 
     ret = ring_create_one(name_in, size, node,
-                          parse_policy(rpol[0] ? rpol : default_reader_policy, SERIES_READER_POLICY, DEFAULT_READER_POLICY, "default_reader_policy"),
-                          parse_policy(wpol[0] ? wpol : default_writer_policy, SERIES_WRITER_POLICY, DEFAULT_WRITER_POLICY, "default_writer_policy"),
-                          parse_policy(spol[0] ? spol : default_spin_policy, SERIES_SPIN_POLICY, DEFAULT_SPIN_POLICY, "default_spin_policy"),
+                          parse_policy(rpol[0] ? rpol : default_reader_policy, SERIES_READER_POLICY, DEFAULT_READER_POLICY, "reader-policy"),
+                          parse_policy(wpol[0] ? wpol : default_writer_policy, SERIES_WRITER_POLICY, DEFAULT_WRITER_POLICY, "writer-policy"),
+                          parse_policy(spol[0] ? spol : default_spin_policy, SERIES_SPIN_POLICY, DEFAULT_SPIN_POLICY, "spin-policy"),
                           device_id);
 
     if (ret) {
@@ -1565,6 +1601,41 @@ static CLASS_ATTR_RW(spin_budget);
 //                     class_spin_budget_show,
 //                     class_spin_budget_store);
 
+static unsigned int ringbuf_effective_device_count(void)
+{
+    unsigned int requested = num_devices;
+    unsigned int count = requested;
+
+    if (device_sizes_count       > count) count = device_sizes_count;
+    if (device_names_count       > count) count = device_names_count;
+    if (device_minors_count      > count) count = device_minors_count;
+    if (device_nodes_count       > count) count = device_nodes_count;
+    if (reader_policies_count    > count) count = reader_policies_count;
+    if (writer_policies_count    > count) count = writer_policies_count;
+    if (spin_policies_count      > count) count = spin_policies_count;
+
+    if (count > MAX_DEVICES)
+        count = MAX_DEVICES;
+
+    if (count > requested) {
+        pr_warn(
+            "ringbuf: num_devices=%u overridden by indexed parameters "
+            "(names=%u sizes=%u minors=%u nodes=%u reader=%u writer=%u spin=%u); "
+            "creating %u devices\n",
+            requested,
+            (unsigned int)device_names_count,
+            (unsigned int)device_sizes_count,
+            (unsigned int)device_minors_count,
+            (unsigned int)device_nodes_count,
+            (unsigned int)reader_policies_count,
+            (unsigned int)writer_policies_count,
+            (unsigned int)spin_policies_count,
+            count);
+    }
+
+    return count;
+}
+
 /* init / exit */
 static int __init ringbuf_init(void)
 {
@@ -1605,7 +1676,7 @@ static int __init ringbuf_init(void)
         ring_table[i] = NULL;
 
     /* --- compute device count --- */
-    int count = num_devices;
+    int count = ringbuf_effective_device_count();
 
     if (device_sizes_count > count)
         count = device_sizes_count;
@@ -1664,7 +1735,7 @@ static int __init ringbuf_init(void)
         char namebuf[64];
 
         /* name */
-        if (i < device_names_count && device_names[i] && strlen(device_names[i]) > 0)
+        if (i < device_names_count && device_names[i] && *device_names[i])
             scnprintf(namebuf, sizeof(namebuf), "%s", device_names[i]);
         else
             scnprintf(namebuf, sizeof(namebuf), "ringbuf%d", i);

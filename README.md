@@ -5,7 +5,7 @@
 Hosted at https://github.com/Fiatsoft/Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module
 
 **Project Status**: **Beta release.**  
-**Version:** `0.5.4`
+**Version:** `0.5.5`
 
 ## Shared Memory-Mapped Ring Buffer  
 
@@ -314,6 +314,17 @@ The module supports defaults and per-device arrays for initial configuration. Un
 | `adaptive` | Busy-spin, then sleep  |
 | `sleep`    | Sleep immediately      |
 
+#### `num_devices`
+
+Series parameters (`device_names`, `device_sizes`, `device_minors`,
+`reader_policy`, `writer_policy`, `spin_policy`, `device_nodes`) determine
+the highest configured device index.
+
+If any series parameter specifies more devices than `num_devices`, the
+series parameters take precedence and additional devices are created.
+A warning is logged to indicate that `num_devices` has effectively been
+expanded.
+
 #### Examples
 
 ```bash
@@ -328,6 +339,16 @@ sudo insmod build/kernel/ringbuf.ko \
   writer_policies=overwrite,block \
   spin_policies=sleep,adaptive \
   device_minors=59,60
+```
+
+
+```bash
+sudo insmod ringbuf.ko \
+    num_devices=4 \
+    device_names=tx,rx \
+    device_sizes=1048576,2097152 \
+    reader_policy=full \
+    writer_policy=overwrite
 ```
 
 ---
@@ -392,6 +413,48 @@ This class directory contains module-wide controls and per-device metadata.
 
 **Hot Device Creation**: `echo 'name=test size=4096' | sudo tee /sys/class/ringbuf/add_device`  
 **Graceful Device Destruction**: `echo 'test' | sudo tee /sys/class/ringbuf/remove_device`
+
+#### Dynamic Device Management (`add_device`)
+
+Devices may be created at runtime by writing a specification to:
+
+```text
+/sys/class/ringbuf/add_device
+```
+
+The accepted syntax is either a bare device name:
+
+```text
+myring
+```
+
+or a space separated list of key/value pairs:
+
+```text
+name=myring size=1048576 node=0 \
+reader_policy=full \
+writer_policy=overwrite \
+spin_policy=adaptive \
+device_id=5
+```
+
+Supported fields are:
+
+| Parameter | Meaning | Default |
+|----------|---------|---------|
+| `name` | Device name (without the `ringbuf_` prefix) | auto-generated |
+| `size` | Requested ring capacity in bytes | one page |
+| `node` | NUMA allocation node | current NUMA node (`-1`) |
+| `reader_policy` | Reader synchronization policy | module default |
+| `writer_policy` | Writer synchronization policy | module default |
+| `spin_policy` | Spin behavior | module default |
+| `device_id` | Preferred minor number (`-1` = automatic) | automatic |
+
+NUMA notes:
+
+* `node=-1` selects the current NUMA node.
+* `node>=0` requests allocation on a specific NUMA node.
+* Invalid NUMA node IDs are rejected with `-EINVAL`.
 
 ### Observability Interface (`/sys/kernel/debug/ringbuf`)
 
@@ -670,7 +733,6 @@ Planned work includes:
 
 * additional benchmark runs on dedicated hardware
 * drop-on-full semantics
-* per-device adaptive spin budgets
 * backpressure metrics
 * watermark wakeups
 * batched reads/writes
@@ -678,6 +740,7 @@ Planned work includes:
 * additional contention and NUMA validation
 * more observability tools
 * deeper documentation of concurrency invariants and ABI details
+* default device size
 
 ---
 

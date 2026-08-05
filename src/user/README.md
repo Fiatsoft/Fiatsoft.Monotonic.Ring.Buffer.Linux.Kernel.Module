@@ -111,12 +111,12 @@ stream progression rather than strict ordered delivery guarantees.
 
 # Concurrency and stress tests
 
-| Test                     | Purpose                             |
-| ------------------------ | ----------------------------------- |
-| `multi_writers_stress.c` | Concurrent writer stress validation |
-| `multi-writer.sh`        | Multiwriter orchestration harness   |
-| `spin_policy.c`          | Spin-policy behavior comparison     |
-| `spin_budget.sh`         | Adaptive spin-budget validation     |
+| Test                     | Purpose                                |
+| ------------------------ | -------------------------------------- |
+| `single_writer_claim.c`  | Verify only one writer can open device |
+| `multi-writer.sh`        | Multiwriter orchestration harness      |
+| `spin_policy.c`          | Spin-policy behavior comparison        |
+| `spin_budget.sh`         | Adaptive spin-budget comparison        |
 
 These tests focus on:
 
@@ -184,10 +184,27 @@ benchmark iteration rather than strict pass/fail automation.
 
 ---
 
-# Privledged Tests
+# Privileged Tools/Tests
 
-| Test                      | Requires sudo |
-| ------------------------- | ------------- |
-| insmod_policy_coverage.sh | ✓             |
-| multi-writer.sh           | ✓             |
-| spin_budget.sh            | ✓             |
+The following integration tests manipulate kernel modules, create/remove
+devices, or access privileged kernel interfaces, and therefore are
+normally executed with `sudo`.
+
+The C utilities under `src/user/tools/` and most standalone test
+binaries do not require root once a suitable ringbuf device already
+exists.
+
+## Requires `sudo`
+
+| Test                           | Why              |
+| ------------------------------ | ---------------- |
+| insmod_policy_coverage.sh      | insmod/rmmod     |
+| insmod_init.sh                 | insmod/rmmod     |
+| num_devices.sh                 | insmod/rmmod     |
+| latency_benchmark_coverage.sh  | creates devices  |
+| pressure_benchmark_coverage.sh | creates devices  |
+| spin_budget.sh                 | ioctl/sysfs      |
+| debugfs_registration.sh        | debugfs + module |
+| validate_block.sh              | device creation  |
+| validate_overwrite.sh          | device creation  |
+| monotonic_stream.sh            | creates devices  |
