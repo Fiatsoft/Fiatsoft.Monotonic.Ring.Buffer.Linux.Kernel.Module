@@ -5,7 +5,7 @@
 Hosted at https://github.com/Fiatsoft/Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module
 
 **Project Status**: **Beta release.**  
-**Version:** `0.5.5`
+**Version:** `0.5.6`
 
 ## Shared Memory-Mapped Ring Buffer  
 

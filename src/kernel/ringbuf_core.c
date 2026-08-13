@@ -36,7 +36,7 @@
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("fiatsoft.com");
 MODULE_DESCRIPTION("ringbuf - SPSC ring with NUMA, per-device policies/feedback, telemetry, runtime configuration and support for observer-projections");
-MODULE_VERSION("0.5.5");
+MODULE_VERSION("0.5.6");
 
 #define RBUF_FIATSOFT_PROJECT_ID "Fiatsoft.Monotonic.Ring.Buffer.Linux.Kernel.Module"
 

@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
     :
 else
-    ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+    ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 fi
 MODULE="$ROOT/build/kernel/ringbuf.ko"
 CONFIG="${1:-}"
