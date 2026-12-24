@@ -521,6 +521,7 @@ static ssize_t ring_write(struct file *filp,
         atomic64_add(to_write, &r->stat_bytes_written);
         ring_update_max_used(r, new_head - new_tail);
         /* wake readers */
+        smp_mb();
         if (waitqueue_active(&r->readq))
             wake_up_interruptible(&r->readq);
     }
@@ -592,6 +593,7 @@ static ssize_t ring_read(struct file *filp,
     /* destructive semantics */
     smp_store_release(&r->shm->tail, fd_ctx->reader_pos);
 
+    smp_mb();
     if (waitqueue_active(&r->writeq))
         wake_up_interruptible(&r->writeq);
 
